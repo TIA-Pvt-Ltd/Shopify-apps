@@ -5,15 +5,22 @@ import { DEFAULT_BLOCKED_PAGE, type BlockedPageContent } from "@traffic-blocker/
 import { HttpError } from "../lib/errors.js";
 import { parsePage, sendData } from "../lib/http.js";
 import { decryptSecret } from "../lib/crypto.js";
+import { PLANS } from "../engines/plans.js";
 import { renderBlockedPage } from "../engines/blocked-page.js";
 import { AnalyticsDaily, ASNBlock, BlockEvent, CountryBlock, CustomRule, IPBlock, Notification } from "../models/index.js";
 import { logger } from "../logger.js";
+import { assertRestrictionPage, effectivePlan } from "../services/plans.js";
 import { asyncRoute, audit, shopOf, type AppRuntime } from "../http/shared.js";
+
+async function retainedRange(req: { query: Record<string, unknown> }, shopId: string) {
+  const plan = await effectivePlan(shopId);
+  return rangeFrom(req, PLANS[plan].limits.analyticsRetentionDays);
+}
 
 export function mountAnalyticsRoutes(router: Router, runtime: AppRuntime): void {
   router.get("/analytics/overview", asyncRoute(async (req, res) => {
     const shop = shopOf(req);
-    const days = eachDay(rangeFrom(req));
+    const days = eachDay(await retainedRange(req, String(shop._id)));
     const rows = days.length ? await AnalyticsDaily.find({ shopId: shop._id, date: { $gte: days[0], $lte: days[days.length - 1] } }) : [];
     const totals = rows.reduce(
       (sum, row) => {
@@ -52,7 +59,7 @@ export function mountAnalyticsRoutes(router: Router, runtime: AppRuntime): void 
 
   router.get("/analytics/timeseries", asyncRoute(async (req, res) => {
     const shop = shopOf(req);
-    const days = eachDay(rangeFrom(req));
+    const days = eachDay(await retainedRange(req, String(shop._id)));
     const rows = await AnalyticsDaily.find({ shopId: shop._id, date: { $in: days } });
     const byDate = new Map(rows.map((row) => [row.date, row]));
     sendData(res, days.map((date) => {
@@ -65,7 +72,7 @@ export function mountAnalyticsRoutes(router: Router, runtime: AppRuntime): void 
     const shop = shopOf(req);
     const dimension = String(req.query.dimension ?? "country");
     const field = dimension === "device" ? "deviceCounts" : dimension === "browser" ? "browserCounts" : dimension === "source" ? "sourceCounts" : dimension === "reason" ? "reasonCounts" : dimension === "classification" ? "classificationCounts" : dimension === "hour" ? "hourCounts" : "countryCounts";
-    const days = eachDay(rangeFrom(req));
+    const days = eachDay(await retainedRange(req, String(shop._id)));
     const rows = days.length ? await AnalyticsDaily.find({ shopId: shop._id, date: { $gte: days[0], $lte: days[days.length - 1] } }) : [];
     const totals = new Map<string, number>();
     for (const row of rows) {
@@ -77,7 +84,7 @@ export function mountAnalyticsRoutes(router: Router, runtime: AppRuntime): void 
 
   router.get("/analytics/export", asyncRoute(async (req, res) => {
     const shop = shopOf(req);
-    const days = eachDay(rangeFrom(req));
+    const days = eachDay(await retainedRange(req, String(shop._id)));
     const rows = await AnalyticsDaily.find({ shopId: shop._id, date: { $in: days } }).sort({ date: 1 });
     res.setHeader("content-type", "text/csv");
     res.send(toCsv(
@@ -129,6 +136,7 @@ export function mountAnalyticsRoutes(router: Router, runtime: AppRuntime): void 
   router.put("/blocked-page", asyncRoute(async (req, res) => {
     const shop = shopOf(req);
     const body = blockedPageSchema.parse(req.body);
+    await assertRestrictionPage(String(shop._id), body.mode || "generated");
     shop.settings.blockedPage = blankToUndefined(body);
     shop.markModified("settings");
     await shop.save();
@@ -189,12 +197,16 @@ export function mountAnalyticsRoutes(router: Router, runtime: AppRuntime): void 
   }));
 }
 
-function rangeFrom(req: { query: Record<string, unknown> }) {
+function rangeFrom(req: { query: Record<string, unknown> }, retentionDays = 7) {
   const preset = (typeof req.query.preset === "string" ? req.query.preset : "7d") as DatePreset;
-  return resolveDateRange(preset, new Date(), {
+  const range = resolveDateRange(preset, new Date(), {
     from: typeof req.query.from === "string" ? req.query.from : undefined,
     to: typeof req.query.to === "string" ? req.query.to : undefined,
   });
+  const earliest = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+  if (range.from.getTime() < earliest.getTime()) range.from = earliest;
+  if (range.to.getTime() < range.from.getTime()) range.to = new Date(range.from);
+  return range;
 }
 
 function safeDecrypt(payload: string, key: string): string | null {

@@ -19,6 +19,8 @@ import {
 } from "@shopify/polaris";
 import { CONTINENTS, type ContinentCode } from "@traffic-blocker/country-data";
 import { api, withQuery } from "../api";
+import { PlanGateBanner } from "../PlanGateBanner";
+import { useShopPlan } from "../useShopPlan";
 
 interface CountryRow {
   code: string;
@@ -35,6 +37,9 @@ interface CountryRow {
 
 export function CountriesPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
+  const plan = useShopPlan();
+  const countryLimit = plan.data?.limits.countryBlocks ?? 0;
+  const canBlock = Boolean(plan.data?.limits.blocking) && countryLimit !== 0;
   const [q, setQ] = useState("");
   const [continent, setContinent] = useState("");
   const [page, setPage] = useState(1);
@@ -113,7 +118,7 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
     {
       content: "Block selected",
       onAction: blockSelected,
-      disabled: mutation.isPending,
+      disabled: mutation.isPending || !canBlock,
     },
     {
       content: "Allow selected",
@@ -136,7 +141,7 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
               {
                 content: "Block all in continent",
                 onAction: blockContinent,
-                disabled: mutation.isPending,
+                disabled: mutation.isPending || !canBlock,
                 loading: mutation.isPending,
               },
             ]
@@ -145,6 +150,21 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
     >
       <BlockStack gap="400">
         {query.isError ? <Banner tone="critical" title={(query.error as Error).message} /> : null}
+        {plan.isSuccess && !canBlock ? (
+          <PlanGateBanner
+            title="Country blocking is not on this plan"
+            detail={
+              countryLimit === 0
+                ? "Free includes monitoring only. Upgrade to Starter (20 countries) or Pro (unlimited)."
+                : "Upgrade to enable country blocking."
+            }
+          />
+        ) : null}
+        {plan.isSuccess && canBlock && countryLimit !== null ? (
+          <Banner tone="info" title={`Country rule limit: ${countryLimit}`}>
+            <p>Starter includes 20 country rules. Pro is unlimited.</p>
+          </Banner>
+        ) : null}
 
         <Card padding="0">
           <Box padding="400" borderBlockEndWidth="025" borderColor="border-secondary">

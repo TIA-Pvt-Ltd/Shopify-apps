@@ -1,23 +1,23 @@
 import mongoose from "mongoose";
-import type { PlanId } from "@traffic-blocker/shared-types";
+import { DEFAULT_BLOCKED_PAGE, type PlanId } from "@traffic-blocker/shared-types";
 import { countriesInContinent, getCountry, type ContinentCode } from "@traffic-blocker/country-data";
 import { compileRuleset } from "../engines/compile.js";
 import type { CompiledCustomRule } from "../engines/rules.js";
-import { PLANS, withinLimit } from "../engines/plans.js";
+import { normalizePlanId, PLANS, withinLimit } from "../engines/plans.js";
 import { paymentRequired } from "../lib/errors.js";
 import { ASNBlock, Billing, CountryBlock, CustomRule, EdgeIntegration, IPBlock, Shop, Whitelist } from "../models/index.js";
 import type { RulesetCache } from "./cache.js";
 
 export async function effectivePlan(shopId: string): Promise<PlanId> {
   const [shop, billing] = await Promise.all([Shop.findById(shopId), Billing.findOne({ shopId })]);
-  if (!shop) return "STARTER";
-  if (billing?.status === "active") return (billing.plan as PlanId) ?? "STARTER";
-  if (billing?.status === "trial" && billing.trialEndsAt && billing.trialEndsAt.getTime() > Date.now()) return "GROWTH";
-  if (shop.plan === "GROWTH" || shop.plan === "ADVANCED") {
-    shop.plan = "STARTER";
+  if (!shop) return "FREE";
+  if (billing?.status === "active") return normalizePlanId(billing.plan);
+  if (billing?.status === "trial" && billing.trialEndsAt && billing.trialEndsAt.getTime() > Date.now()) return "STARTER";
+  if (shop.plan !== "FREE") {
+    shop.plan = "FREE";
     await shop.save();
   }
-  return "STARTER";
+  return "FREE";
 }
 
 export async function assertCapacity(
@@ -34,10 +34,35 @@ export async function assertCapacity(
 
 export { withinLimit };
 
-export async function assertFeature(shopId: string, feature: "edge" | "scheduledRules" | "notifications"): Promise<void> {
+export async function assertFeature(
+  shopId: string,
+  feature: "edge" | "scheduledRules" | "notifications" | "blocking",
+): Promise<void> {
   const plan = await effectivePlan(shopId);
   if (!PLANS[plan].limits[feature]) {
     throw paymentRequired(`${PLANS[plan].name} does not include ${feature}.`);
+  }
+}
+
+export async function assertRestrictionPage(shopId: string, mode: string): Promise<void> {
+  const plan = await effectivePlan(shopId);
+  const tier = PLANS[plan].limits.restrictionPage;
+  if (tier === "none") {
+    throw paymentRequired(`${PLANS[plan].name} does not include a restriction page. Upgrade to customize blocked visitors.`);
+  }
+  if (tier === "default" && mode !== "generated") {
+    throw paymentRequired(`${PLANS[plan].name} includes the default restriction page only. Upgrade to Pro for custom HTML and redirects.`);
+  }
+}
+
+export async function assertBotProtection(shopId: string, options: { customCrawlers: number; autoBlock: boolean; wantsBlock: boolean }): Promise<void> {
+  const plan = await effectivePlan(shopId);
+  const tier = PLANS[plan].limits.botProtection;
+  if (tier === "report" && options.wantsBlock) {
+    throw paymentRequired(`${PLANS[plan].name} is report-only for bots. Upgrade to block automation.`);
+  }
+  if (tier !== "advanced" && (options.customCrawlers > 0 || options.autoBlock)) {
+    throw paymentRequired(`Custom crawlers and automatic IP blocking require the Pro plan.`);
   }
 }
 
@@ -139,7 +164,7 @@ export async function refreshRules(shopId: string, cache: RulesetCache): Promise
 }
 
 export async function enforcePlanCaps(shopId: string, plan: PlanId): Promise<void> {
-  const limits = PLANS[plan].limits;
+  const limits = PLANS[normalizePlanId(plan)].limits;
   await disableBeyond(CountryBlock as unknown as mongoose.Model<{ enabled: boolean }>, shopId, limits.countryBlocks);
   await disableBeyond(IPBlock as unknown as mongoose.Model<{ enabled: boolean }>, shopId, limits.ipBlocks);
   await disableBeyond(ASNBlock as unknown as mongoose.Model<{ enabled: boolean }>, shopId, limits.asnBlocks);
@@ -156,6 +181,15 @@ export async function enforcePlanCaps(shopId: string, plan: PlanId): Promise<voi
       },
     );
   }
+  const shop = await Shop.findById(shopId);
+  if (shop?.settings?.blockedPage) {
+    const mode = String((shop.settings.blockedPage as { mode?: string }).mode ?? "generated");
+    if (limits.restrictionPage === "none" || (limits.restrictionPage === "default" && mode !== "generated")) {
+      shop.settings.blockedPage = { ...DEFAULT_BLOCKED_PAGE };
+      shop.markModified("settings");
+      await shop.save();
+    }
+  }
 }
 
 async function disableBeyond(model: mongoose.Model<{ enabled: boolean }>, shopId: string, limit: number | null): Promise<void> {
@@ -169,7 +203,7 @@ async function disableBeyond(model: mongoose.Model<{ enabled: boolean }>, shopId
 
 export function assertScheduleAllowed(shopPlan: PlanId, mode?: string): void {
   if ((mode === "temporary" || mode === "scheduled") && !PLANS[shopPlan].limits.scheduledRules) {
-    throw paymentRequired("Temporary and scheduled rules require the Growth plan.");
+    throw paymentRequired("Temporary and scheduled rules require the Starter plan or higher.");
   }
 }
 

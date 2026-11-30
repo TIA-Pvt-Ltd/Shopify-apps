@@ -1,4 +1,3 @@
-import type { PlanId } from "@traffic-blocker/shared-types";
 import {
   AnalyticsDaily,
   ASNBlock,
@@ -39,10 +38,14 @@ export async function handleWebhook(
     if (billing && subscription.status) {
       billing.status = subscription.status.toLowerCase();
       if (billing.status === "active") shop.plan = billing.plan;
-      if (billing.status === "cancelled" || billing.status === "expired") shop.plan = "STARTER";
+      if (billing.status === "cancelled" || billing.status === "expired") {
+        shop.plan = "FREE";
+        billing.plan = "FREE";
+      }
       await billing.save();
       await shop.save();
-      await enforcePlanCaps(String(shop._id), shop.plan as PlanId);
+      const { normalizePlanId } = await import("../engines/plans.js");
+      await enforcePlanCaps(String(shop._id), normalizePlanId(shop.plan));
       await refreshRules(String(shop._id), cache);
     }
   }

@@ -362,47 +362,225 @@ body {
   background: #fff;
 }
 
-.tb-plans {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+.tb-billing-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
 }
 
-.tb-plan {
+.tb-billing-hero-copy {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  height: 100%;
+  gap: 6px;
+  min-width: min(100%, 280px);
 }
 
-.tb-plan-name {
-  display: flex;
+.tb-billing-toggle {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: #eef2f7;
+  border: 1px solid var(--tb-line);
+}
+
+.tb-billing-toggle button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--tb-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 
-.tb-plan strong {
-  font-size: 18px;
-  letter-spacing: -0.02em;
+.tb-billing-toggle button.is-active {
+  background: #fff;
+  color: var(--tb-ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.tb-billing-save {
+  font-size: 11px;
+  font-weight: 700;
+  color: #047857;
+  background: #d1fae5;
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
+.tb-plans {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+
+.tb-plan-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  height: 100%;
+  padding: 22px;
+  border-radius: var(--tb-radius);
+  background: var(--tb-card);
+  border: 1px solid var(--tb-line);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.tb-plan-card--starter {
+  border-color: #bfd0f6;
+  background:
+    linear-gradient(180deg, #f7f9ff 0%, #ffffff 42%);
+}
+
+.tb-plan-card--pro {
+  border-color: #d7dee8;
+  background:
+    linear-gradient(180deg, #f8fafc 0%, #ffffff 40%);
+}
+
+.tb-plan-card.is-current {
+  border-color: #86efac;
+  box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.18), 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+.tb-plan-card.is-recommended:not(.is-current) {
+  border-color: #93b4f7;
+  box-shadow: 0 10px 28px rgba(29, 78, 216, 0.10);
+}
+
+.tb-plan-ribbon {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #1e3a8a;
+  background: var(--tb-accent-soft);
+  border: 1px solid #c7d7ff;
+  border-radius: 999px;
+  padding: 4px 9px;
+}
+
+.tb-plan-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 88px;
+}
+
+.tb-plan-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .tb-price {
   margin: 0;
-  font-size: 28px;
-  letter-spacing: -0.04em;
-  line-height: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   color: var(--tb-ink);
 }
 
-.tb-price span {
+.tb-price-amount {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+.tb-price-period {
   font-size: 13px;
-  letter-spacing: 0;
   color: var(--tb-muted);
 }
 
-.tb-plan p {
+.tb-price-note {
   margin: 0;
-  color: #334155;
+  color: var(--tb-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  min-height: 2.9em;
+}
+
+.tb-plan-feature-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.tb-plan-feature-list li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.tb-plan-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tb-plan-feature-list li.is-included .tb-plan-check {
+  color: #047857;
+  background: #d1fae5;
+}
+
+.tb-plan-feature-list li.is-excluded .tb-plan-check {
+  color: #94a3b8;
+  background: #f1f5f9;
+}
+
+.tb-plan-feature-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tb-plan-feature-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tb-ink);
+}
+
+.tb-plan-feature-copy span {
+  font-size: 12px;
+  color: var(--tb-muted);
+}
+
+.tb-plan-feature-list li.is-excluded .tb-plan-feature-copy strong,
+.tb-plan-feature-list li.is-excluded .tb-plan-feature-copy span {
+  color: #94a3b8;
+}
+
+.tb-plan-card-cta {
+  margin-top: auto;
+  padding-top: 4px;
 }
 
 .tb-note {

@@ -20,6 +20,8 @@ import {
   type BadgeProps,
 } from "@shopify/polaris";
 import { api } from "../api";
+import { PlanGateBanner } from "../PlanGateBanner";
+import { useShopPlan } from "../useShopPlan";
 
 interface Rule {
   _id: string;
@@ -86,6 +88,9 @@ function SectionSkeleton({ lines = 5 }: { lines?: number }) {
 
 export function RulesPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
+  const plan = useShopPlan();
+  const ruleLimit = plan.data?.limits.customRules ?? 0;
+  const canManage = Boolean(plan.data?.limits.blocking) && ruleLimit !== 0;
   const [name, setName] = useState("");
   const [ruleCountry, setRuleCountry] = useState("IN");
   const [priority, setPriority] = useState("100");
@@ -152,6 +157,7 @@ export function RulesPage({ notify }: { notify: (message: string) => void }) {
   const loading = rules.isLoading;
   const priorityValue = Number(priority);
   const canCreate =
+    canManage &&
     name.trim().length > 0 &&
     ruleCountry.length === 2 &&
     Number.isInteger(priorityValue) &&
@@ -168,6 +174,12 @@ export function RulesPage({ notify }: { notify: (message: string) => void }) {
       <BlockStack gap="400">
         {rules.isError ? (
           <Banner tone="critical" title={rules.error instanceof Error ? rules.error.message : "Rules could not be loaded"} />
+        ) : null}
+        {plan.isSuccess && !canManage ? (
+          <PlanGateBanner
+            title="Custom rules are not on this plan"
+            detail="Starter includes 25 custom rules. Pro is unlimited."
+          />
         ) : null}
         {conflictList.map((conflict) => (
           <Banner key={conflict.reason} tone="warning" title={conflict.reason} />

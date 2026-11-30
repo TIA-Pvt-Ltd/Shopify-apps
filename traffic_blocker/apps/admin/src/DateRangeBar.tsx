@@ -12,13 +12,14 @@ import {
   TextField,
 } from "@shopify/polaris";
 import { useFilters, type Preset } from "./filters";
+import { useShopPlan } from "./useShopPlan";
 
-const PRESETS: Array<{ value: Preset; label: string }> = [
-  { value: "24h", label: "Last 24 hours" },
-  { value: "7d", label: "Last 7 days" },
-  { value: "30d", label: "Last 30 days" },
-  { value: "90d", label: "Last 90 days" },
-  { value: "custom", label: "Custom" },
+const PRESETS: Array<{ value: Preset; label: string; minDays: number }> = [
+  { value: "24h", label: "Last 24 hours", minDays: 1 },
+  { value: "7d", label: "Last 7 days", minDays: 7 },
+  { value: "30d", label: "Last 30 days", minDays: 30 },
+  { value: "90d", label: "Last 90 days", minDays: 90 },
+  { value: "custom", label: "Custom", minDays: 1 },
 ];
 
 function isoDate(daysAgo = 0): string {
@@ -38,6 +39,12 @@ function presetLabel(preset: Preset, from: string, to: string): string {
 
 export function DateRangeBar({ trailing }: { trailing?: ReactNode }) {
   const filters = useFilters();
+  const plan = useShopPlan();
+  const retentionDays = plan.data?.limits.analyticsRetentionDays ?? 7;
+  const availablePresets = useMemo(
+    () => PRESETS.filter((item) => item.value === "custom" || item.minDays <= retentionDays),
+    [retentionDays],
+  );
   const [open, setOpen] = useState(false);
   const label = useMemo(
     () => presetLabel(filters.preset, filters.from, filters.to),
@@ -79,7 +86,7 @@ export function DateRangeBar({ trailing }: { trailing?: ReactNode }) {
             <Popover active={open} activator={activator} preferredAlignment="left" onClose={() => setOpen(false)}>
               <ActionList
                 actionRole="menuitem"
-                items={PRESETS.map((item) => ({
+                items={availablePresets.map((item) => ({
                   content: item.label,
                   active: filters.preset === item.value,
                   onAction: () => selectPreset(item.value),

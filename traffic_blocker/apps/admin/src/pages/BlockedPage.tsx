@@ -3,6 +3,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Banner, BlockStack, Button, Card, Page, Text, TextField } from "@shopify/polaris";
 import { DEFAULT_BLOCKED_PAGE, type BlockedPageContent, type BlockedPageMode } from "@traffic-blocker/shared-types";
 import { api } from "../api";
+import { PlanGateBanner } from "../PlanGateBanner";
+import { useShopPlan } from "../useShopPlan";
 
 const MODES: Array<{ id: BlockedPageMode; title: string; detail: string }> = [
   { id: "generated", title: "Designed page", detail: "Heading, message, and colors" },
@@ -12,6 +14,13 @@ const MODES: Array<{ id: BlockedPageMode; title: string; detail: string }> = [
 ];
 
 export function BlockedPageEditor({ notify }: { notify: (message: string) => void }) {
+  const plan = useShopPlan();
+  const restrictionTier = plan.data?.limits.restrictionPage ?? "none";
+  const allowedModes = restrictionTier === "full"
+    ? MODES
+    : restrictionTier === "default"
+      ? MODES.filter((mode) => mode.id === "generated")
+      : [];
   const query = useQuery({ queryKey: ["blocked-page"], queryFn: () => api<BlockedPageContent>("/api/v1/blocked-page") });
   const [page, setPage] = useState<BlockedPageContent>(DEFAULT_BLOCKED_PAGE);
   const [html, setHtml] = useState("");
@@ -33,27 +42,46 @@ export function BlockedPageEditor({ notify }: { notify: (message: string) => voi
     onError: (error: Error) => notify(error.message),
   });
   const mode = page.mode ?? "generated";
+  const canEdit = restrictionTier !== "none";
   return (
     <Page title="Blocked page" subtitle="Choose what a blocked visitor sees. The store stays hidden behind this page.">
       <BlockStack gap="400">
         {query.isError ? <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "Blocked page could not be loaded"} /> : null}
+        {plan.isSuccess && restrictionTier === "none" ? (
+          <PlanGateBanner
+            title="Restriction pages require a paid plan"
+            detail="Starter includes the default page. Pro unlocks the full builder and redirects."
+          />
+        ) : null}
+        {plan.isSuccess && restrictionTier === "default" ? (
+          <Banner tone="info" title="Starter includes the default page">
+            <p>Upgrade to Pro for blank, custom HTML, and redirect modes.</p>
+          </Banner>
+        ) : null}
         <div className="tb-mode-grid" role="radiogroup" aria-label="Restriction page type">
-          {MODES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={mode === item.id}
-              className={mode === item.id ? "tb-mode is-selected" : "tb-mode"}
-              onClick={() => setPage({ ...page, mode: item.id, autoRedirect: item.id === "redirect" ? true : page.autoRedirect })}
-            >
-              <ModeArt mode={item.id} color={page.backgroundColor} />
-              <span className="tb-mode-copy">
-                <strong>{item.title}</strong>
-                <span>{item.detail}</span>
-              </span>
-            </button>
-          ))}
+          {MODES.map((item) => {
+            const enabled = allowedModes.some((modeOption) => modeOption.id === item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={mode === item.id}
+                disabled={!enabled}
+                className={mode === item.id ? "tb-mode is-selected" : "tb-mode"}
+                onClick={() => {
+                  if (!enabled) return;
+                  setPage({ ...page, mode: item.id, autoRedirect: item.id === "redirect" ? true : page.autoRedirect });
+                }}
+              >
+                <ModeArt mode={item.id} color={page.backgroundColor} />
+                <span className="tb-mode-copy">
+                  <strong>{item.title}</strong>
+                  <span>{item.detail}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
         <div className="tb-studio">
           <Card>
@@ -98,7 +126,7 @@ export function BlockedPageEditor({ notify }: { notify: (message: string) => voi
                 </>
               ) : null}
               <div>
-                <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
+                <Button variant="primary" loading={save.isPending} disabled={!canEdit} onClick={() => save.mutate()}>Save</Button>
               </div>
             </BlockStack>
           </Card>

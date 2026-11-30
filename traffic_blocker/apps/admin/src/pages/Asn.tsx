@@ -21,6 +21,8 @@ import {
   Tooltip,
 } from "@shopify/polaris";
 import { api, withQuery } from "../api";
+import { PlanGateBanner } from "../PlanGateBanner";
+import { useShopPlan } from "../useShopPlan";
 
 interface AsnHit {
   asn: number;
@@ -45,6 +47,9 @@ type ListTab = "blocked" | "seen";
 
 export function AsnPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
+  const plan = useShopPlan();
+  const asnLimit = plan.data?.limits.asnBlocks ?? 0;
+  const canBlock = Boolean(plan.data?.limits.blocking) && asnLimit !== 0;
   const [q, setQ] = useState("");
   const [asn, setAsn] = useState("");
   const [selectedTab, setSelectedTab] = useState(0);
@@ -114,6 +119,12 @@ export function AsnPage({ notify }: { notify: (message: string) => void }) {
         {rules.isError ? (
           <Banner tone="critical" title={rules.error instanceof Error ? rules.error.message : "Networks could not be loaded"} />
         ) : null}
+        {plan.isSuccess && !canBlock ? (
+          <PlanGateBanner
+            title="ASN blocking is not on this plan"
+            detail="Free is monitor-only. Starter includes 50 ASN rules; Pro is unlimited."
+          />
+        ) : null}
 
         <Card padding="0">
           {loading ? (
@@ -173,7 +184,7 @@ export function AsnPage({ notify }: { notify: (message: string) => void }) {
                   <Button
                     variant="primary"
                     tone="critical"
-                    disabled={!manualReady}
+                    disabled={!manualReady || !canBlock}
                     loading={save.isPending && save.variables?.asn === manual}
                     onClick={() => save.mutate({ asn: manual })}
                   >

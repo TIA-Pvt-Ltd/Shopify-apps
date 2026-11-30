@@ -19,6 +19,8 @@ import {
   Tooltip,
 } from "@shopify/polaris";
 import { api } from "../api";
+import { PlanGateBanner } from "../PlanGateBanner";
+import { useShopPlan } from "../useShopPlan";
 
 interface IpRule {
   _id: string;
@@ -60,6 +62,9 @@ function SectionSkeleton({ lines = 6 }: { lines?: number }) {
 
 export function IpPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
+  const plan = useShopPlan();
+  const ipLimit = plan.data?.limits.ipBlocks ?? 0;
+  const canBlock = Boolean(plan.data?.limits.blocking) && ipLimit !== 0;
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
   const query = useQuery({
@@ -108,6 +113,12 @@ export function IpPage({ notify }: { notify: (message: string) => void }) {
         {query.isError ? (
           <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "IP rules could not be loaded"} />
         ) : null}
+        {plan.isSuccess && !canBlock ? (
+          <PlanGateBanner
+            title="IP blocking is not on this plan"
+            detail="Free is monitor-only. Starter includes 30 IP rules; Pro is unlimited."
+          />
+        ) : null}
         {privateWarning ? (
           <Banner tone="warning" title="Private LAN addresses do not match storefront traffic">
             <p>
@@ -155,7 +166,7 @@ export function IpPage({ notify }: { notify: (message: string) => void }) {
               <Button
                 variant="primary"
                 tone="critical"
-                disabled={!ready}
+                disabled={!ready || !canBlock}
                 loading={save.isPending && save.variables?.list === "block" && !save.variables.address}
                 onClick={() => save.mutate({ list: "block" })}
               >
@@ -232,7 +243,7 @@ export function IpPage({ notify }: { notify: (message: string) => void }) {
                               size="slim"
                               tone="critical"
                               loading={save.isPending && save.variables?.address === ip}
-                              disabled={save.isPending}
+                              disabled={save.isPending || !canBlock}
                               onClick={() => save.mutate({ list: "block", address: ip })}
                             >
                               Block

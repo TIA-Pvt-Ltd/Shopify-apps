@@ -102,9 +102,9 @@ export async function ensureDevShop(domain: string): Promise<ShopDoc> {
   if (!(await Billing.findOne({ shopId: shop._id }))) {
     await Billing.create({
       shopId: shop._id,
-      plan: "GROWTH",
+      plan: "STARTER",
       status: "trial",
-      trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      trialEndsAt: new Date(Date.now() + PLANS.STARTER.trialDays * 24 * 60 * 60 * 1000),
       test: true,
     });
   }
@@ -119,8 +119,8 @@ export async function installShop(domain: string, token: string, scopes: string,
     await Billing.create({
       shopId: shop._id,
       status: "trial",
-      plan: "GROWTH",
-      trialEndsAt: new Date(Date.now() + PLANS.GROWTH.trialDays * 24 * 60 * 60 * 1000),
+      plan: "STARTER",
+      trialEndsAt: new Date(Date.now() + PLANS.STARTER.trialDays * 24 * 60 * 60 * 1000),
       test: config.shopifyBillingTest,
     });
   } else {

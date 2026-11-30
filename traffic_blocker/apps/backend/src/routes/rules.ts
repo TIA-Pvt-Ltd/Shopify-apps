@@ -3,10 +3,9 @@ import { botSettingsSchema, customRuleSchema, rateLimitSettingsSchema, simulateR
 import { HttpError } from "../lib/errors.js";
 import { parsePage, sendData } from "../lib/http.js";
 import { parseNetwork } from "../lib/ip.js";
-import { PLANS } from "../engines/plans.js";
 import { evaluate, findRuleConflicts } from "../engines/rules.js";
 import { AuditLog, BotDetection, CustomRule } from "../models/index.js";
-import { assertCapacity, assertScheduleAllowed, effectivePlan } from "../services/plans.js";
+import { assertBotProtection, assertCapacity, assertScheduleAllowed, effectivePlan } from "../services/plans.js";
 import { activeCount, asyncRoute, audit, currentRuleset, protectionStatus, refresh, shopOf, type AppRuntime } from "../http/shared.js";
 
 function publishedBotSettings(shop: ReturnType<typeof shopOf>, runtime?: AppRuntime): Record<string, unknown> {
@@ -140,10 +139,19 @@ export function mountRuleRoutes(router: Router, runtime: AppRuntime): void {
   router.put("/bots/settings", asyncRoute(async (req, res) => {
     const shop = shopOf(req);
     const body = botSettingsSchema.parse(req.body);
-    const plan = await effectivePlan(String(shop._id));
-    if (PLANS[plan].limits.botProtection !== "advanced" && (body.customCrawlers.length > 0 || body.autoBlock)) {
-      throw new HttpError(402, "PLAN_LIMIT", "Custom crawlers and automatic IP blocking require Growth or Advanced.");
-    }
+    const wantsBlock = [
+      body.unknownBotAction,
+      body.maliciousBotAction,
+      body.datacenterAction,
+      (req.body as { vpnAction?: string }).vpnAction,
+      (req.body as { proxyAction?: string }).proxyAction,
+      (req.body as { torAction?: string }).torAction,
+    ].some((action) => action === "block" || action === "challenge");
+    await assertBotProtection(String(shop._id), {
+      customCrawlers: body.customCrawlers.length,
+      autoBlock: body.autoBlock,
+      wantsBlock,
+    });
     shop.settings.bot = body;
     const raw = req.body as { vpnAction?: unknown; proxyAction?: unknown; torAction?: unknown };
     if (raw.vpnAction !== undefined || raw.proxyAction !== undefined || raw.torAction !== undefined) {

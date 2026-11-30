@@ -22,7 +22,7 @@ const shopSchema = new Schema(
     redactedAt: Date,
     ipSalt: { type: String, required: true },
     demo: { type: Boolean, default: false },
-    plan: { type: String, enum: ["STARTER", "GROWTH", "ADVANCED"], default: "STARTER" },
+    plan: { type: String, enum: ["FREE", "STARTER", "PRO", "GROWTH", "ADVANCED"], default: "FREE" },
     settings: {
       enforcementMode: { type: String, enum: ["shopify_native", "edge"], default: "shopify_native" },
       failMode: { type: String, enum: ["open", "closed"], default: "open" },
@@ -266,7 +266,7 @@ notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 
 const billingSchema = new Schema(
   {
     shopId: { type: Schema.Types.ObjectId, ref: "Shop", required: true, unique: true },
-    plan: { type: String, enum: ["STARTER", "GROWTH", "ADVANCED"], default: "STARTER" },
+    plan: { type: String, enum: ["FREE", "STARTER", "PRO", "GROWTH", "ADVANCED"], default: "FREE" },
     interval: { type: String, enum: ["EVERY_30_DAYS", "ANNUAL"], default: "EVERY_30_DAYS" },
     status: { type: String, default: "trial" },
     subscriptionId: { type: String, default: "" },

@@ -1,5 +1,5 @@
 import { loadLocalEnv } from "../load-env.js";
-import { AnalyticsDaily, BlockEvent, CountryBlock, Shop, TrafficSession } from "../models/index.js";
+import { AnalyticsDaily, Billing, BlockEvent, CountryBlock, Shop, TrafficSession } from "../models/index.js";
 import { connectMongo } from "../db.js";
 import { getConfig } from "../config.js";
 import { randomId } from "../lib/crypto.js";
@@ -14,10 +14,16 @@ await connectMongo(config.mongoUri);
 const domain = "demo-traffic-blocker.myshopify.com";
 let shop = await Shop.findOne({ shopDomain: domain });
 if (!shop) {
-  shop = await Shop.create({ shopDomain: domain, ipSalt: randomId(16), installed: true, demo: true, plan: "GROWTH" });
+  shop = await Shop.create({ shopDomain: domain, ipSalt: randomId(16), installed: true, demo: true, plan: "STARTER" });
 }
 shop.demo = true;
+shop.plan = "STARTER";
 await shop.save();
+await Billing.findOneAndUpdate(
+  { shopId: shop._id },
+  { $set: { plan: "STARTER", status: "active", interval: "EVERY_30_DAYS", test: true } },
+  { upsert: true },
+);
 await CountryBlock.updateOne({ shopId: shop._id, countryCode: "IN" }, { $set: { enabled: true, mode: "permanent", blockedCount: 12 } }, { upsert: true });
 const today = new Date().toISOString().slice(0, 10);
 await AnalyticsDaily.updateOne(

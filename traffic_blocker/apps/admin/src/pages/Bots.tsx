@@ -17,12 +17,16 @@ import {
   type BadgeProps,
 } from "@shopify/polaris";
 import { api } from "../api";
+import { PlanGateBanner } from "../PlanGateBanner";
 import { useSaveBar } from "../saveBar";
+import { useShopPlan } from "../useShopPlan";
 
-const ACTIONS = [
+const PAID_ACTIONS = [
   { label: "Allow", value: "allow" },
   { label: "Block", value: "block" },
 ];
+
+const REPORT_ACTIONS = [{ label: "Allow", value: "allow" }];
 
 const BOTS = [
   ["unknownBotAction", "Unknown bots", "Automation that was not verified as a published crawler. A user-agent string alone is never trusted."],
@@ -70,7 +74,7 @@ function actionBadgeTone(action: string): BadgeProps["tone"] {
 }
 
 function actionLabel(action: string): string {
-  return ACTIONS.find((option) => option.value === action)?.label ?? action;
+  return PAID_ACTIONS.find((option) => option.value === action)?.label ?? action;
 }
 
 function policyFromData(data: Record<string, unknown> | undefined): Policy {
@@ -86,6 +90,10 @@ function policyFromData(data: Record<string, unknown> | undefined): Policy {
 
 export function BotsPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
+  const plan = useShopPlan();
+  const botTier = plan.data?.limits.botProtection ?? "report";
+  const reportOnly = botTier === "report";
+  const actionOptions = reportOnly ? REPORT_ACTIONS : PAID_ACTIONS;
   const query = useQuery({ queryKey: ["bots"], queryFn: () => api<Record<string, unknown>>("/api/v1/bots/settings") });
   const [policy, setPolicy] = useState<Policy>(DEFAULTS);
   const [savedPolicy, setSavedPolicy] = useState<Policy>(DEFAULTS);
@@ -176,6 +184,12 @@ export function BotsPage({ notify }: { notify: (message: string) => void }) {
             {query.isError ? (
               <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "Bot policy could not be loaded"} />
             ) : null}
+            {plan.isSuccess && reportOnly ? (
+              <PlanGateBanner
+                title="Free bots are report-only"
+                detail="Upgrade to Starter for basic bot blocking, or Pro for advanced bot controls."
+              />
+            ) : null}
 
             {query.isLoading ? (
               <Card>
@@ -229,6 +243,7 @@ export function BotsPage({ notify }: { notify: (message: string) => void }) {
                   description="How to treat clients that look automated but are not verified search or AI crawlers."
                   rows={BOTS}
                   policy={policy}
+                  options={actionOptions}
                   onChange={(key, value) => setPolicy({ ...policy, [key]: value })}
                 />
 
@@ -237,6 +252,7 @@ export function BotsPage({ notify }: { notify: (message: string) => void }) {
                   description="Separate signals from hosting, VPN, proxy, and Tor. When more than one matches, Tor → VPN → Proxy → Datacenter decides which action applies."
                   rows={NETWORKS}
                   policy={policy}
+                  options={actionOptions}
                   onChange={(key, value) => setPolicy({ ...policy, [key]: value })}
                 />
               </>
@@ -278,12 +294,14 @@ function PolicyCard({
   description,
   rows,
   policy,
+  options,
   onChange,
 }: {
   title: string;
   description: string;
   rows: ReadonlyArray<readonly [PolicyKey, string, string]>;
   policy: Policy;
+  options: Array<{ label: string; value: string }>;
   onChange: (key: PolicyKey, value: string) => void;
 }) {
   return (
@@ -312,8 +330,8 @@ function PolicyCard({
                 <Select
                   label="Action"
                   labelHidden
-                  options={ACTIONS}
-                  value={policy[key]}
+                  options={options}
+                  value={options.some((option) => option.value === policy[key]) ? policy[key] : "allow"}
                   onChange={(value) => onChange(key, value)}
                 />
               </InlineGrid>

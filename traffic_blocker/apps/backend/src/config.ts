@@ -46,6 +46,11 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (nodeEnv === "production" && (!env.SHOPIFY_API_KEY || !env.SHOPIFY_API_SECRET || !env.MONGODB_URI || !encryptionKey || !signingSecret)) {
     throw new Error("Production requires Shopify credentials, MONGODB_URI, CREDENTIALS_ENCRYPTION_KEY, and SIGNING_SECRET");
   }
+  if (!env.CREDENTIALS_ENCRYPTION_KEY && nodeEnv !== "production") {
+    console.warn(
+      "[config] CREDENTIALS_ENCRYPTION_KEY is empty. Using a temporary key for this process only — Shopify tokens will break after restart. Set a stable 64-hex key in .env.",
+    );
+  }
   if (encryptionKey && Buffer.from(encryptionKey, "hex").length !== 32) {
     throw new Error("CREDENTIALS_ENCRYPTION_KEY must be 64 hex characters");
   }
@@ -80,3 +85,4 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     cloudflareApiBase: env.CLOUDFLARE_API_BASE ?? "https://api.cloudflare.com/client/v4",
   };
 }
+

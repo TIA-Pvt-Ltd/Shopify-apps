@@ -41,8 +41,10 @@ export const ACTION_RESTRICTIVENESS: readonly Action[] = [
   "block",
 ];
 
-export type PlanId = "STARTER" | "GROWTH" | "ADVANCED";
+export type PlanId = "FREE" | "STARTER" | "PRO";
 export type BillingInterval = "EVERY_30_DAYS" | "ANNUAL";
+export type BotProtectionTier = "report" | "basic" | "advanced";
+export type RestrictionPageTier = "none" | "default" | "full";
 
 export interface PlanLimits {
   countryBlocks: number | null;
@@ -50,7 +52,10 @@ export interface PlanLimits {
   asnBlocks: number | null;
   customRules: number | null;
   analyticsRetentionDays: number;
-  botProtection: "basic" | "advanced";
+  /** Free is monitor-only; paid plans can block. */
+  blocking: boolean;
+  botProtection: BotProtectionTier;
+  restrictionPage: RestrictionPageTier;
   edge: boolean;
   notifications: boolean;
   scheduledRules: boolean;

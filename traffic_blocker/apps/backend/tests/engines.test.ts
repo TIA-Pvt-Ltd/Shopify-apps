@@ -319,11 +319,16 @@ describe("rate limit and plans", () => {
   it("enforces plan limits", () => {
     expect(withinLimit(5, 4)).toBe(true);
     expect(withinLimit(5, 5)).toBe(false);
-    expect(usageViolations("STARTER", { countryBlocks: 6, ipBlocks: 1, asnBlocks: 1, customRules: 1 })).toEqual([
+    expect(usageViolations("FREE", { countryBlocks: 1, ipBlocks: 1, asnBlocks: 1, customRules: 1 })).toEqual([
       "countryBlocks",
+      "ipBlocks",
       "asnBlocks",
       "customRules",
     ]);
+    expect(usageViolations("STARTER", { countryBlocks: 21, ipBlocks: 30, asnBlocks: 50, customRules: 25 })).toEqual([
+      "countryBlocks",
+    ]);
+    expect(usageViolations("PRO", { countryBlocks: 1000, ipBlocks: 1000, asnBlocks: 1000, customRules: 1000 })).toEqual([]);
   });
 });
 
