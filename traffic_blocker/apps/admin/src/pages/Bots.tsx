@@ -21,8 +21,6 @@ import { useSaveBar } from "../saveBar";
 
 const ACTIONS = [
   { label: "Allow", value: "allow" },
-  { label: "Monitor", value: "monitor" },
-  { label: "Challenge", value: "challenge" },
   { label: "Block", value: "block" },
 ];
 
@@ -54,18 +52,20 @@ interface DetectionStatus {
 }
 
 const DEFAULTS: Policy = {
-  unknownBotAction: "monitor",
+  unknownBotAction: "allow",
   maliciousBotAction: "block",
-  datacenterAction: "monitor",
-  vpnAction: "monitor",
-  proxyAction: "monitor",
-  torAction: "challenge",
+  datacenterAction: "allow",
+  vpnAction: "allow",
+  proxyAction: "allow",
+  torAction: "block",
 };
+
+function selectableAction(value: string): string {
+  return value === "block" ? "block" : "allow";
+}
 
 function actionBadgeTone(action: string): BadgeProps["tone"] {
   if (action === "block") return "critical";
-  if (action === "challenge") return "warning";
-  if (action === "monitor") return "info";
   return "success";
 }
 
@@ -75,12 +75,12 @@ function actionLabel(action: string): string {
 
 function policyFromData(data: Record<string, unknown> | undefined): Policy {
   return {
-    unknownBotAction: String(data?.unknownBotAction ?? DEFAULTS.unknownBotAction),
-    maliciousBotAction: String(data?.maliciousBotAction ?? DEFAULTS.maliciousBotAction),
-    datacenterAction: String(data?.datacenterAction ?? DEFAULTS.datacenterAction),
-    vpnAction: String(data?.vpnAction ?? DEFAULTS.vpnAction),
-    proxyAction: String(data?.proxyAction ?? DEFAULTS.proxyAction),
-    torAction: String(data?.torAction ?? DEFAULTS.torAction),
+    unknownBotAction: selectableAction(String(data?.unknownBotAction ?? DEFAULTS.unknownBotAction)),
+    maliciousBotAction: selectableAction(String(data?.maliciousBotAction ?? DEFAULTS.maliciousBotAction)),
+    datacenterAction: selectableAction(String(data?.datacenterAction ?? DEFAULTS.datacenterAction)),
+    vpnAction: selectableAction(String(data?.vpnAction ?? DEFAULTS.vpnAction)),
+    proxyAction: selectableAction(String(data?.proxyAction ?? DEFAULTS.proxyAction)),
+    torAction: selectableAction(String(data?.torAction ?? DEFAULTS.torAction)),
   };
 }
 
@@ -190,7 +190,7 @@ export function BotsPage({ notify }: { notify: (message: string) => void }) {
                   <p>
                     {deniedSignals.length
                       ? "Only traffic that matches those signals is denied. A normal residential connection still opens the store."
-                      : "Monitor records the visit and still opens the store. Block denies matching traffic only."}
+                      : "Allow lets matching traffic through. Block denies matching traffic only."}
                   </p>
                 </Banner>
 
@@ -250,10 +250,6 @@ export function BotsPage({ notify }: { notify: (message: string) => void }) {
               <BlockStack gap="300">
                 <Text as="h2" variant="headingMd">What each action does</Text>
                 <ActionGuide tone="success" label="Allow" detail="Matching traffic continues into the storefront." />
-                <Divider />
-                <ActionGuide tone="info" label="Monitor" detail="Record the visit for analytics, then allow the shopper." />
-                <Divider />
-                <ActionGuide tone="warning" label="Challenge" detail="Show a Continue check on the storefront before the shop opens." />
                 <Divider />
                 <ActionGuide tone="critical" label="Block" detail="Deny matching traffic and show the restriction page." />
                 <Divider />
