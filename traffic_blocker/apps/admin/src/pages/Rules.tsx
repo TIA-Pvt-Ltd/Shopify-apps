@@ -89,8 +89,7 @@ function SectionSkeleton({ lines = 5 }: { lines?: number }) {
 export function RulesPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
   const plan = useShopPlan();
-  const ruleLimit = plan.data?.limits.customRules ?? 0;
-  const canManage = Boolean(plan.data?.limits.blocking) && ruleLimit !== 0;
+  const canManage = plan.data?.limits.blocking === true;
   const [name, setName] = useState("");
   const [ruleCountry, setRuleCountry] = useState("IN");
   const [priority, setPriority] = useState("100");

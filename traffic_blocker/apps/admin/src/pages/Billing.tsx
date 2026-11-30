@@ -18,6 +18,14 @@ interface BillingState {
   status: string;
   trialEndsAt?: string | null;
   plans: PlanCard[];
+  localBillingFallback?: boolean;
+}
+
+interface SubscribeResult {
+  confirmationUrl: string | null;
+  activated?: boolean;
+  mode?: "shopify" | "local_test";
+  plan?: PlanId;
 }
 
 type Interval = "EVERY_30_DAYS" | "ANNUAL";
@@ -102,13 +110,26 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
   const [interval, setInterval] = useState<Interval>("EVERY_30_DAYS");
   const subscribe = useMutation({
     mutationFn: (plan: PlanId) =>
-      api<{ confirmationUrl: string | null }>("/api/v1/billing/subscribe", {
+      api<SubscribeResult>("/api/v1/billing/subscribe", {
         method: "POST",
         body: JSON.stringify({ plan, interval }),
       }),
     onSuccess: (result) => {
-      if (result.confirmationUrl) window.top?.location.assign(result.confirmationUrl);
-      else notify("Shopify did not return a confirmation URL");
+      if (result.confirmationUrl) {
+        window.top?.location.assign(result.confirmationUrl);
+        return;
+      }
+      if (result.activated) {
+        void client.invalidateQueries({ queryKey: ["billing"] });
+        void client.invalidateQueries({ queryKey: ["shop"] });
+        notify(
+          result.mode === "local_test"
+            ? `${result.plan ?? "Plan"} activated with local test billing`
+            : "Plan activated",
+        );
+        return;
+      }
+      notify("Shopify did not return a confirmation URL");
     },
     onError: (error: Error) => notify(error.message),
   });
@@ -136,6 +157,15 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
       <BlockStack gap="500">
         {query.isError ? (
           <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "Billing could not be loaded"} />
+        ) : null}
+        {query.data?.localBillingFallback ? (
+          <Banner tone="warning" title="Local test billing is enabled">
+            <p>
+              Shopify only allows the Billing API on apps with public distribution. While{" "}
+              <span className="tb-mono">SHOPIFY_BILLING_TEST=true</span>, upgrades activate the plan in this app so you can
+              test limits. For live Shopify charges, set distribution to Public in the Partner Dashboard.
+            </p>
+          </Banner>
         ) : null}
 
         <Card>

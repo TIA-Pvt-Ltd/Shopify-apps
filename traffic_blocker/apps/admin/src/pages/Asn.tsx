@@ -48,8 +48,7 @@ type ListTab = "blocked" | "seen";
 export function AsnPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
   const plan = useShopPlan();
-  const asnLimit = plan.data?.limits.asnBlocks ?? 0;
-  const canBlock = Boolean(plan.data?.limits.blocking) && asnLimit !== 0;
+  const canBlock = plan.data?.limits.blocking === true;
   const [q, setQ] = useState("");
   const [asn, setAsn] = useState("");
   const [selectedTab, setSelectedTab] = useState(0);

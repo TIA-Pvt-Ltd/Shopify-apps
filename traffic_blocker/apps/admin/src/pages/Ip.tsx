@@ -63,8 +63,7 @@ function SectionSkeleton({ lines = 6 }: { lines?: number }) {
 export function IpPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
   const plan = useShopPlan();
-  const ipLimit = plan.data?.limits.ipBlocks ?? 0;
-  const canBlock = Boolean(plan.data?.limits.blocking) && ipLimit !== 0;
+  const canBlock = plan.data?.limits.blocking === true;
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
   const query = useQuery({

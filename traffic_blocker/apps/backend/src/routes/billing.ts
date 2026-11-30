@@ -111,6 +111,7 @@ export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
       interval: billing?.interval ?? null,
       trialEndsAt: billing?.trialEndsAt ?? null,
       plans: Object.values(PLANS),
+      localBillingFallback: runtime.config.shopifyBillingTest,
     });
   }));
 
@@ -120,7 +121,46 @@ export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
     if (PLANS[body.plan].monthlyPrice <= 0) {
       throw new HttpError(400, "BAD_REQUEST", "Choose Starter or Pro to start a paid subscription");
     }
-    const token = await resolveShopAccessToken(req, shop, runtime);
+
+    const activateLocally = async (reason: string) => {
+      await Billing.findOneAndUpdate(
+        { shopId: shop._id },
+        {
+          $set: {
+            plan: body.plan,
+            interval: body.interval,
+            status: "active",
+            subscriptionId: `local-test-${body.plan.toLowerCase()}`,
+            confirmationUrl: "",
+            test: true,
+          },
+        },
+        { upsert: true },
+      );
+      shop.plan = body.plan;
+      await shop.save();
+      await enforcePlanCaps(String(shop._id), body.plan);
+      await refresh(runtime, String(shop._id));
+      sendData(res, {
+        confirmationUrl: null,
+        activated: true,
+        mode: "local_test",
+        reason,
+        plan: body.plan,
+      });
+    };
+
+    let token: string;
+    try {
+      token = await resolveShopAccessToken(req, shop, runtime);
+    } catch (error) {
+      if (runtime.config.shopifyBillingTest) {
+        await activateLocally(error instanceof Error ? error.message : "Shopify token unavailable");
+        return;
+      }
+      throw error;
+    }
+
     const price = planPrice(body.plan, body.interval);
     let data: {
       appSubscriptionCreate: {
@@ -139,10 +179,21 @@ export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
       }, runtime.config);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Shopify billing request failed";
+      if (runtime.config.shopifyBillingTest && /public distribution|Billing API/i.test(message)) {
+        await activateLocally(message);
+        return;
+      }
       throw new HttpError(502, "BILLING_ERROR", message);
     }
     const errors = data.appSubscriptionCreate.userErrors;
-    if (errors.length) throw new HttpError(400, "BILLING_ERROR", errors.map((error) => error.message).join("; "));
+    if (errors.length) {
+      const message = errors.map((error) => error.message).join("; ");
+      if (runtime.config.shopifyBillingTest && /public distribution|Billing API/i.test(message)) {
+        await activateLocally(message);
+        return;
+      }
+      throw new HttpError(400, "BILLING_ERROR", message);
+    }
     await Billing.findOneAndUpdate(
       { shopId: shop._id },
       {
@@ -157,7 +208,7 @@ export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
       },
       { upsert: true },
     );
-    sendData(res, { confirmationUrl: data.appSubscriptionCreate.confirmationUrl });
+    sendData(res, { confirmationUrl: data.appSubscriptionCreate.confirmationUrl, activated: false, mode: "shopify" });
   }));
 
   router.post("/billing/cancel", asyncRoute(async (req, res) => {

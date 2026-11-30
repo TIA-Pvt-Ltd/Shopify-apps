@@ -38,8 +38,8 @@ interface CountryRow {
 export function CountriesPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
   const plan = useShopPlan();
-  const countryLimit = plan.data?.limits.countryBlocks ?? 0;
-  const canBlock = Boolean(plan.data?.limits.blocking) && countryLimit !== 0;
+  const countryLimit = plan.data?.limits.countryBlocks ?? null;
+  const canBlock = plan.data?.limits.blocking === true;
   const [q, setQ] = useState("");
   const [continent, setContinent] = useState("");
   const [page, setPage] = useState(1);
@@ -114,16 +114,17 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
     mutation.mutate({ action: "block", continent: continent as ContinentCode });
   }, [continent, mutation]);
 
+  const hasSelection = selectedResources.length > 0 || allResourcesSelected;
   const promotedBulkActions = [
     {
       content: "Block selected",
       onAction: blockSelected,
-      disabled: mutation.isPending || !canBlock,
+      disabled: mutation.isPending || !canBlock || !hasSelection,
     },
     {
       content: "Allow selected",
       onAction: allowSelected,
-      disabled: mutation.isPending,
+      disabled: mutation.isPending || !hasSelection,
     },
   ];
 
@@ -153,16 +154,12 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
         {plan.isSuccess && !canBlock ? (
           <PlanGateBanner
             title="Country blocking is not on this plan"
-            detail={
-              countryLimit === 0
-                ? "Free includes monitoring only. Upgrade to Starter (20 countries) or Pro (unlimited)."
-                : "Upgrade to enable country blocking."
-            }
+            detail="Free includes monitoring only. Upgrade to Starter (20 countries) or Pro (unlimited)."
           />
         ) : null}
         {plan.isSuccess && canBlock && countryLimit !== null ? (
           <Banner tone="info" title={`Country rule limit: ${countryLimit}`}>
-            <p>Starter includes 20 country rules. Pro is unlimited.</p>
+            <p>Starter includes {countryLimit} country rules. Pro is unlimited.</p>
           </Banner>
         ) : null}
 
@@ -309,7 +306,14 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
                             variant={blocked ? "secondary" : "primary"}
                             tone={blocked ? undefined : "critical"}
                             loading={toggling}
-                            onClick={() => toggle.mutate(row)}
+                            disabled={!blocked && !canBlock}
+                            onClick={() => {
+                              if (!blocked && !canBlock) {
+                                notify("Upgrade to Starter or Pro to block countries.");
+                                return;
+                              }
+                              toggle.mutate(row);
+                            }}
                           >
                             {blocked ? "Allow" : "Block"}
                           </Button>
