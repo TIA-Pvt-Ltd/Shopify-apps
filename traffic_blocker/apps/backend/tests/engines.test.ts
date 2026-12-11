@@ -5,7 +5,7 @@ import { classifyBot, verifyCrawler } from "../src/engines/bot.js";
 import { renderBlockedPage } from "../src/engines/blocked-page.js";
 import { MemoryRateLimitStore, snapshotRates } from "../src/engines/rate-limit.js";
 import { buildCloudflareExpression, MockEdgeProvider, runEdgeDeployment, staticCompatibility } from "../src/engines/edge.js";
-import { usageViolations, withinLimit } from "../src/engines/plans.js";
+import { entitledPlan, intervalFromBillingPeriod, managedPricingUrl, pickPartnerSubscription, planFromPartnerName, planFromSubscriptionHandles, trialEndFrom, usageViolations, withinLimit, PLANS } from "../src/engines/plans.js";
 import { createSessionToken, verifyOauthHmac, verifySessionToken, verifyWebhookHmac } from "../src/shopify/auth.js";
 import { createHmac } from "node:crypto";
 import { contributesToAllowed, contributesToBlocked, isApprovedSession, toCsv } from "@traffic-blocker/analytics-utils";
@@ -370,5 +370,50 @@ describe("live decision path", () => {
     const still = await assess(deps, { shop: shop.domain, ip: "203.0.113.10", path: "/", userAgent: "Mozilla/5.0" }, shop, true);
     expect(still.action).toBe("block");
     expect(records[0]).toBe("country_blocked");
+  });
+});
+
+describe("Shopify App Pricing plans", () => {
+  it("matches the Partner Dashboard public prices", () => {
+    expect(PLANS.STARTER.monthlyPrice).toBe(28);
+    expect(PLANS.STARTER.trialDays).toBe(7);
+    expect(PLANS.PRO.monthlyPrice).toBe(79);
+    expect(PLANS.PRO.trialDays).toBe(7);
+    expect(PLANS.FREE.monthlyPrice).toBe(0);
+  });
+
+  it("maps published plan names onto app entitlements", () => {
+    expect(planFromPartnerName("starter")).toBe("STARTER");
+    expect(planFromPartnerName("Pro")).toBe("PRO");
+    expect(planFromPartnerName("shopify test")).toBe("PRO");
+    expect(planFromPartnerName("shopify-test")).toBe("PRO");
+    expect(planFromPartnerName("unknown")).toBeNull();
+    expect(planFromSubscriptionHandles(["starter", "pro"])).toBe("PRO");
+    expect(intervalFromBillingPeriod("ANNUAL")).toBe("ANNUAL");
+    expect(intervalFromBillingPeriod("EVERY_30_DAYS")).toBe("EVERY_30_DAYS");
+  });
+
+  it("builds the managed pricing page for the app handle", () => {
+    expect(managedPricingUrl("bot-blocker-yrd4kx7e.myshopify.com", "traffic-blocker")).toBe(
+      "https://admin.shopify.com/store/bot-blocker-yrd4kx7e/charges/traffic-blocker/pricing_plans",
+    );
+  });
+
+  it("keeps a paid plan for the Shopify trial window", () => {
+    const createdAt = new Date().toISOString();
+    const trialEndsAt = trialEndFrom(createdAt, 7);
+    expect(trialEndsAt).not.toBeNull();
+    expect(entitledPlan({ status: "trial", plan: "PRO", trialEndsAt })).toBe("PRO");
+    expect(entitledPlan({ status: "trial", plan: "STARTER", trialEndsAt: new Date(Date.now() - 1000) })).toBe("FREE");
+    expect(entitledPlan({ status: "active", plan: "STARTER" })).toBe("STARTER");
+  });
+
+  it("prefers an active Pro subscription over Starter", () => {
+    const chosen = pickPartnerSubscription([
+      { id: "1", name: "starter", status: "ACTIVE", test: true, trialDays: 7, createdAt: null, currentPeriodEnd: null, interval: "EVERY_30_DAYS" },
+      { id: "2", name: "pro", status: "ACTIVE", test: true, trialDays: 7, createdAt: null, currentPeriodEnd: null, interval: "EVERY_30_DAYS" },
+      { id: "3", name: "starter", status: "CANCELLED", test: false, trialDays: 0, createdAt: null, currentPeriodEnd: null, interval: null },
+    ]);
+    expect(chosen?.id).toBe("2");
   });
 });

@@ -10,6 +10,11 @@ export interface PlanDefinition {
   limits: PlanLimits;
 }
 
+/**
+ * Entitlements for the plans published in Shopify Partners → Pricing.
+ * Shopify charges the published price. This catalog only decides what each plan unlocks.
+ * Public plans: starter $28/month (7-day trial), pro $79/month (7-day trial).
+ */
 export const PLANS: Record<PlanId, PlanDefinition> = {
   FREE: {
     id: "FREE",
@@ -36,8 +41,8 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
     id: "STARTER",
     name: "Starter",
     description: "Blocking with country, IP, ASN, and custom rule quotas plus basic bot protection.",
-    monthlyPrice: 29,
-    annualPrice: 290,
+    monthlyPrice: 28,
+    annualPrice: 0,
     trialDays: 7,
     limits: {
       countryBlocks: 20,
@@ -58,8 +63,8 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
     name: "Pro",
     description: "Unlimited rules, advanced bots, full restriction page builder, and longer history.",
     monthlyPrice: 79,
-    annualPrice: 790,
-    trialDays: 14,
+    annualPrice: 0,
+    trialDays: 7,
     limits: {
       countryBlocks: null,
       ipBlocks: null,
@@ -84,8 +89,79 @@ export function normalizePlanId(value: string | null | undefined): PlanId {
   return "FREE";
 }
 
+export function intervalFromBillingPeriod(value: string | null | undefined): BillingInterval {
+  const key = (value ?? "").toUpperCase();
+  if (key.includes("ANNUAL") || key.includes("YEAR")) return "ANNUAL";
+  return "EVERY_30_DAYS";
+}
+
+/** Pick the highest published plan among Shopify App Pricing item handles. */
+export function planFromSubscriptionHandles(handles: Array<string | null | undefined>): PlanId | null {
+  const plans = handles.map((handle) => planFromPartnerName(handle)).filter((plan): plan is PlanId => plan !== null);
+  if (plans.includes("PRO")) return "PRO";
+  if (plans.includes("STARTER")) return "STARTER";
+  return null;
+}
+
 export function planPrice(plan: PlanId, interval: BillingInterval): number {
   return interval === "ANNUAL" ? PLANS[plan].annualPrice : PLANS[plan].monthlyPrice;
+}
+
+/** Partner Dashboard plan names → app entitlements. Matching is case-insensitive. */
+const PARTNER_PLAN_NAMES: Record<string, PlanId> = {
+  starter: "STARTER",
+  pro: "PRO",
+  // Private $0 plan from the Partner Dashboard, used to exercise paid features.
+  "shopify test": "PRO",
+  "shopify-test": "PRO",
+  shopify_test: "PRO",
+};
+
+export function planFromPartnerName(name: string | null | undefined): PlanId | null {
+  if (!name) return null;
+  return PARTNER_PLAN_NAMES[name.trim().toLowerCase()] ?? null;
+}
+
+/** Shopify-hosted plan picker for apps using managed App Pricing. */
+export function managedPricingUrl(shopDomain: string, appHandle: string): string {
+  const store = shopDomain.replace(/\.myshopify\.com$/i, "");
+  return `https://admin.shopify.com/store/${encodeURIComponent(store)}/charges/${encodeURIComponent(appHandle)}/pricing_plans`;
+}
+
+export interface PartnerPlanSubscription {
+  id: string;
+  name: string;
+  status: string;
+  test: boolean;
+  trialDays: number;
+  createdAt: string | null;
+  currentPeriodEnd: string | null;
+  interval: BillingInterval | null;
+}
+
+export function trialEndFrom(createdAt: string | null, trialDays: number): Date | null {
+  if (!createdAt || trialDays <= 0) return null;
+  const start = new Date(createdAt);
+  if (Number.isNaN(start.getTime())) return null;
+  return new Date(start.getTime() + trialDays * 24 * 60 * 60 * 1000);
+}
+
+/** Prefer a recognized active subscription. Pro wins when more than one is active. */
+export function pickPartnerSubscription(subscriptions: PartnerPlanSubscription[]): PartnerPlanSubscription | null {
+  const active = subscriptions.filter((subscription) => subscription.status.toUpperCase() === "ACTIVE" && planFromPartnerName(subscription.name));
+  active.sort((left, right) => (planFromPartnerName(left.name) === "PRO" ? -1 : 1) - (planFromPartnerName(right.name) === "PRO" ? -1 : 1));
+  return active[0] ?? null;
+}
+
+export function entitledPlan(
+  billing: { status?: string | null; plan?: string | null; trialEndsAt?: Date | string | null } | null | undefined,
+): PlanId {
+  if (!billing) return "FREE";
+  if (billing.status === "active") return normalizePlanId(billing.plan);
+  if (billing.status === "trial" && billing.trialEndsAt && new Date(billing.trialEndsAt).getTime() > Date.now()) {
+    return normalizePlanId(billing.plan);
+  }
+  return "FREE";
 }
 
 export function withinLimit(limit: number | null, used: number): boolean {

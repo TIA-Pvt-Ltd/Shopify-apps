@@ -21,6 +21,7 @@ const shopSchema = new Schema(
     uninstalledAt: Date,
     redactedAt: Date,
     ipSalt: { type: String, required: true },
+    shopifyShopId: { type: String, default: "" },
     demo: { type: Boolean, default: false },
     plan: { type: String, enum: ["FREE", "STARTER", "PRO", "GROWTH", "ADVANCED"], default: "FREE" },
     settings: {
@@ -270,6 +271,8 @@ const billingSchema = new Schema(
     interval: { type: String, enum: ["EVERY_30_DAYS", "ANNUAL"], default: "EVERY_30_DAYS" },
     status: { type: String, default: "trial" },
     subscriptionId: { type: String, default: "" },
+    shopifyPlanName: { type: String, default: "" },
+    cancelAtPeriodEnd: { type: Boolean, default: false },
     confirmationUrl: { type: String, default: "" },
     trialEndsAt: Date,
     currentPeriodEnd: Date,

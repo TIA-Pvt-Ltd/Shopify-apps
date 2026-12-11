@@ -14,9 +14,13 @@ import {
   Shop,
   TrafficSession,
   Whitelist,
+  type ShopDoc,
 } from "../models/index.js";
 import type { RulesetCache } from "../services/cache.js";
+import { getConfig } from "../config.js";
+import { logger } from "../logger.js";
 import { enforcePlanCaps, refreshRules } from "../services/plans.js";
+import { fetchPartnerActiveSubscription, partnerBillingConfigured, persistPartnerPlan } from "../services/shopify-billing.js";
 
 export async function handleWebhook(
   shopDomain: string,
@@ -33,21 +37,7 @@ export async function handleWebhook(
     await AuditLog.create({ shopId: shop._id, action: "uninstalled", resource: "shop" });
   }
   if (topic === "app_subscriptions/update" && shop) {
-    const subscription = (payload.app_subscription ?? payload) as { status?: string };
-    const billing = await Billing.findOne({ shopId: shop._id });
-    if (billing && subscription.status) {
-      billing.status = subscription.status.toLowerCase();
-      if (billing.status === "active") shop.plan = billing.plan;
-      if (billing.status === "cancelled" || billing.status === "expired") {
-        shop.plan = "FREE";
-        billing.plan = "FREE";
-      }
-      await billing.save();
-      await shop.save();
-      const { normalizePlanId } = await import("../engines/plans.js");
-      await enforcePlanCaps(String(shop._id), normalizePlanId(shop.plan));
-      await refreshRules(String(shop._id), cache);
-    }
+    await applySubscriptionWebhook(shop as ShopDoc, payload, cache);
   }
   if (topic === "customers/data_request" && shop) {
     await AuditLog.create({
@@ -66,6 +56,20 @@ export async function handleWebhook(
     });
   }
   if (topic === "shop/redact") await deleteShopData(shopDomain);
+}
+
+async function applySubscriptionWebhook(shop: ShopDoc, _payload: Record<string, unknown>, cache: RulesetCache): Promise<void> {
+  const config = getConfig();
+  if (!partnerBillingConfigured(config) || !shop.shopifyShopId?.startsWith("gid://")) return;
+  try {
+    const subscription = await fetchPartnerActiveSubscription(shop.shopifyShopId, config, true);
+    const result = await persistPartnerPlan(shop, subscription);
+    if (!result.changed) return;
+    await enforcePlanCaps(String(shop._id), result.plan);
+    await refreshRules(String(shop._id), cache);
+  } catch (error) {
+    logger.warn({ err: error, shop: shop.shopDomain }, "Shopify App Pricing webhook sync skipped");
+  }
 }
 
 export async function deleteShopData(shopDomain: string): Promise<void> {

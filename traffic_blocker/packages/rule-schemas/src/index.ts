@@ -229,8 +229,8 @@ export const dnsApplySchema = z.object({
 });
 
 export const billingSubscribeSchema = z.object({
-  plan: z.enum(["STARTER", "PRO"]),
-  interval: z.enum(["EVERY_30_DAYS", "ANNUAL"]),
+  plan: z.enum(["STARTER", "PRO"]).optional(),
+  interval: z.enum(["EVERY_30_DAYS", "ANNUAL"]).optional(),
 });
 
 export const paginationSchema = z.object({

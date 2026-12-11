@@ -3,7 +3,7 @@ import { DEFAULT_BLOCKED_PAGE, type PlanId } from "@traffic-blocker/shared-types
 import { countriesInContinent, getCountry, type ContinentCode } from "@traffic-blocker/country-data";
 import { compileRuleset } from "../engines/compile.js";
 import type { CompiledCustomRule } from "../engines/rules.js";
-import { normalizePlanId, PLANS, withinLimit } from "../engines/plans.js";
+import { entitledPlan, normalizePlanId, PLANS, withinLimit } from "../engines/plans.js";
 import { paymentRequired } from "../lib/errors.js";
 import { ASNBlock, Billing, CountryBlock, CustomRule, EdgeIntegration, IPBlock, Shop, Whitelist } from "../models/index.js";
 import type { RulesetCache } from "./cache.js";
@@ -11,8 +11,8 @@ import type { RulesetCache } from "./cache.js";
 export async function effectivePlan(shopId: string): Promise<PlanId> {
   const [shop, billing] = await Promise.all([Shop.findById(shopId), Billing.findOne({ shopId })]);
   if (!shop) return "FREE";
-  if (billing?.status === "active") return normalizePlanId(billing.plan);
-  if (billing?.status === "trial" && billing.trialEndsAt && billing.trialEndsAt.getTime() > Date.now()) return "STARTER";
+  const plan = entitledPlan(billing);
+  if (plan !== "FREE") return plan;
   if (shop.plan !== "FREE") {
     shop.plan = "FREE";
     await shop.save();

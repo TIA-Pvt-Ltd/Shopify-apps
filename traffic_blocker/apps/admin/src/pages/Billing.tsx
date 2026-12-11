@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Banner, BlockStack, Button, Card, InlineStack, Page, Text } from "@shopify/polaris";
 import { api } from "../api";
@@ -9,7 +9,7 @@ interface PlanCard {
   name: string;
   description: string;
   monthlyPrice: number;
-  annualPrice: number;
+  trialDays: number;
   limits: PlanLimits;
 }
 
@@ -17,18 +17,18 @@ interface BillingState {
   currentPlan: PlanId;
   status: string;
   trialEndsAt?: string | null;
+  shopifyPlanName?: string;
+  cancelAtPeriodEnd?: boolean;
+  partnerBillingConfigured?: boolean;
   plans: PlanCard[];
-  localBillingFallback?: boolean;
 }
 
 interface SubscribeResult {
   confirmationUrl: string | null;
   activated?: boolean;
-  mode?: "shopify" | "local_test";
+  mode?: "shopify_app_pricing";
   plan?: PlanId;
 }
-
-type Interval = "EVERY_30_DAYS" | "ANNUAL";
 
 interface FeatureRow {
   label: string;
@@ -101,49 +101,42 @@ function statusLabel(status: string): string {
   if (status === "active") return "Active";
   if (status === "cancelled") return "Cancelled";
   if (status === "pending") return "Pending";
+  if (status === "inactive") return "Free";
   return status;
 }
 
 export function BillingPage({ notify }: { notify: (message: string) => void }) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ["billing"], queryFn: () => api<BillingState>("/api/v1/billing") });
-  const [interval, setInterval] = useState<Interval>("EVERY_30_DAYS");
   const subscribe = useMutation({
     mutationFn: (plan: PlanId) =>
       api<SubscribeResult>("/api/v1/billing/subscribe", {
         method: "POST",
-        body: JSON.stringify({ plan, interval }),
+        body: JSON.stringify({ plan }),
       }),
     onSuccess: (result) => {
       if (result.confirmationUrl) {
         window.top?.location.assign(result.confirmationUrl);
         return;
       }
-      if (result.activated) {
-        void client.invalidateQueries({ queryKey: ["billing"] });
-        void client.invalidateQueries({ queryKey: ["shop"] });
-        notify(
-          result.mode === "local_test"
-            ? `${result.plan ?? "Plan"} activated with local test billing`
-            : "Plan activated",
-        );
-        return;
-      }
-      notify("Shopify did not return a confirmation URL");
+      notify("Shopify did not return a pricing page");
     },
     onError: (error: Error) => notify(error.message),
   });
   const cancel = useMutation({
-    mutationFn: () => api("/api/v1/billing/cancel", { method: "POST", body: "{}" }),
-    onSuccess: () => {
+    mutationFn: () => api<SubscribeResult>("/api/v1/billing/cancel", { method: "POST", body: "{}" }),
+    onSuccess: (result) => {
+      if (result.confirmationUrl) {
+        window.top?.location.assign(result.confirmationUrl);
+        return;
+      }
       void client.invalidateQueries({ queryKey: ["billing"] });
       void client.invalidateQueries({ queryKey: ["shop"] });
-      notify("Moved to Free plan");
+      notify("Shopify did not return a pricing page");
     },
     onError: (error: Error) => notify(error.message),
   });
 
-  const annual = interval === "ANNUAL";
   const current = query.data?.currentPlan;
   const paid = current === "STARTER" || current === "PRO";
   const plans = query.data?.plans ?? [];
@@ -152,22 +145,25 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
   return (
     <Page
       title="Billing"
-      subtitle="Choose the protection level that matches your store. Changes go through Shopify billing."
+      subtitle="Starter is $28/month and Pro is $79/month, each with a 7-day trial. Choosing a plan opens the prices published in Shopify."
     >
       <BlockStack gap="500">
         {query.isError ? (
           <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "Billing could not be loaded"} />
         ) : null}
-        {query.data?.localBillingFallback ? (
-          <Banner tone="warning" title="Local test billing is enabled">
+        {query.data && query.data.partnerBillingConfigured === false ? (
+          <Banner tone="warning" title="Shopify plan sync is not configured">
             <p>
-              Shopify only allows the Billing API on apps with public distribution. While{" "}
-              <span className="tb-mono">SHOPIFY_BILLING_TEST=true</span>, upgrades activate the plan in this app so you can
-              test limits. For live Shopify charges, set distribution to Public in the Partner Dashboard.
+              Choosing a plan opens the prices published in Shopify. This server still needs a Partner API token, Partner
+              ID, and app GID before that choice can unlock Starter or Pro.
             </p>
           </Banner>
         ) : null}
-
+        {query.data?.cancelAtPeriodEnd ? (
+          <Banner tone="info" title="This plan is set to cancel">
+            <p>Shopify will keep the current plan until the billing period ends.</p>
+          </Banner>
+        ) : null}
         <Card>
           <div className="tb-billing-hero">
             <div className="tb-billing-hero-copy">
@@ -186,22 +182,13 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
                   : "Free stays report-only. Upgrade when you are ready to block traffic."}
               </Text>
             </div>
-            <div className="tb-billing-toggle" role="group" aria-label="Billing interval">
-              <button
-                type="button"
-                className={interval === "EVERY_30_DAYS" ? "is-active" : undefined}
-                onClick={() => setInterval("EVERY_30_DAYS")}
-              >
-                Monthly
-              </button>
-              <button
-                type="button"
-                className={interval === "ANNUAL" ? "is-active" : undefined}
-                onClick={() => setInterval("ANNUAL")}
-              >
-                Annual
-                <span className="tb-billing-save">Save ~17%</span>
-              </button>
+            <div className="tb-billing-source">
+              <Text as="p" variant="bodySm" tone="subdued">
+                Shopify plan
+              </Text>
+              <Text as="p" variant="bodyMd">
+                {query.data?.shopifyPlanName || "None selected"}
+              </Text>
             </div>
           </div>
         </Card>
@@ -209,11 +196,10 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
         <div className="tb-plans">
           {plans.map((plan) => {
             const active = plan.id === current;
-            const price = annual ? plan.annualPrice : plan.monthlyPrice;
+            const price = plan.monthlyPrice;
             const paidPlan = plan.monthlyPrice > 0;
             const recommended = plan.id === "STARTER";
             const tone = planTone(plan.id);
-            const monthlyEquivalent = annual && paidPlan ? Math.round(plan.annualPrice / 12) : null;
 
             return (
               <article
@@ -238,15 +224,12 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
                   </div>
                   <p className="tb-price">
                     <span className="tb-price-amount">${price}</span>
-                    <span className="tb-price-period">
-                      {price === 0 ? "forever" : annual ? "per year" : "per month"}
-                    </span>
+                    <span className="tb-price-period">{price === 0 ? "forever" : "per month"}</span>
                   </p>
-                  {monthlyEquivalent !== null ? (
-                    <p className="tb-price-note">About ${monthlyEquivalent}/mo billed annually</p>
-                  ) : (
-                    <p className="tb-price-note">{plan.description}</p>
-                  )}
+                  <p className="tb-price-note">
+                    {plan.trialDays > 0 ? `${plan.trialDays}-day free trial. ` : ""}
+                    {plan.description}
+                  </p>
                 </div>
 
                 <ul className="tb-plan-feature-list">
@@ -275,7 +258,7 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
                       loading={subscribe.isPending && subscribe.variables === plan.id}
                       onClick={() => subscribe.mutate(plan.id)}
                     >
-                      {`Upgrade to ${plan.name}`}
+                      {`Choose ${plan.name} on Shopify`}
                     </Button>
                   ) : (
                     <Button
@@ -285,7 +268,7 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
                       disabled={!paid}
                       onClick={() => cancel.mutate()}
                     >
-                      {paid ? "Downgrade to Free" : "Current plan"}
+                      {paid ? "Manage on Shopify" : "Current plan"}
                     </Button>
                   )}
                 </div>

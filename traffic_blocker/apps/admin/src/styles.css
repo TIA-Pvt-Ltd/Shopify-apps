@@ -377,6 +377,13 @@ body {
   min-width: min(100%, 280px);
 }
 
+.tb-billing-source {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+}
+
 .tb-billing-toggle {
   display: inline-flex;
   padding: 4px;

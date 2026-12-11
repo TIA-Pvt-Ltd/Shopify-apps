@@ -100,21 +100,8 @@ export async function activateWebPixel(shop: string, accessToken: string, config
   if (errors.length > 0) throw new Error(errors.map((error) => error.message).join("; "));
 }
 
-export const SUBSCRIPTION_MUTATION = `
-  mutation appSubscriptionCreate($name: String!, $returnUrl: URL!, $trialDays: Int, $test: Boolean, $lineItems: [AppSubscriptionLineItemInput!]!) {
-    appSubscriptionCreate(name: $name, returnUrl: $returnUrl, trialDays: $trialDays, test: $test, lineItems: $lineItems) {
-      userErrors { field message }
-      confirmationUrl
-      appSubscription { id status }
-    }
-  }
-`;
-
-export const CANCEL_MUTATION = `
-  mutation appSubscriptionCancel($id: ID!) {
-    appSubscriptionCancel(id: $id) {
-      userErrors { field message }
-      appSubscription { id status }
-    }
+export const SHOP_ID_QUERY = `
+  query ShopId {
+    shop { id }
   }
 `;

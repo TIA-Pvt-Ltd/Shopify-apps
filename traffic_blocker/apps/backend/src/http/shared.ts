@@ -20,7 +20,6 @@ import type { GeoIpProvider } from "../engines/geoip.js";
 import type { IntelligenceProvider } from "../engines/intelligence.js";
 import type { RateLimitStore } from "../engines/rate-limit.js";
 import { AuditLog, Billing, EdgeIntegration, Shop, type ShopDoc } from "../models/index.js";
-import { PLANS } from "../engines/plans.js";
 
 export interface AppRuntime {
   config: AppConfig;
@@ -102,10 +101,9 @@ export async function ensureDevShop(domain: string): Promise<ShopDoc> {
   if (!(await Billing.findOne({ shopId: shop._id }))) {
     await Billing.create({
       shopId: shop._id,
-      plan: "STARTER",
-      status: "trial",
-      trialEndsAt: new Date(Date.now() + PLANS.STARTER.trialDays * 24 * 60 * 60 * 1000),
-      test: true,
+      plan: "FREE",
+      status: "inactive",
+      test: false,
     });
   }
   return shop as ShopDoc;
@@ -118,10 +116,9 @@ export async function installShop(domain: string, token: string, scopes: string,
     shop = await Shop.create({ shopDomain: domain, accessTokenEncrypted: encrypted, scopes, ipSalt: randomId(16), installed: true });
     await Billing.create({
       shopId: shop._id,
-      status: "trial",
-      plan: "STARTER",
-      trialEndsAt: new Date(Date.now() + PLANS.STARTER.trialDays * 24 * 60 * 60 * 1000),
-      test: config.shopifyBillingTest,
+      status: "inactive",
+      plan: "FREE",
+      test: false,
     });
   } else {
     shop.accessTokenEncrypted = encrypted;
