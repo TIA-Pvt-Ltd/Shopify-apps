@@ -300,7 +300,7 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
           </Banner>
         ) : null}
 
-        <Card>
+        {/* <Card>
           <BlockStack gap="200">
             <Text as="h2" variant="headingSm">
               How billing works
@@ -310,7 +310,7 @@ export function BillingPage({ notify }: { notify: (message: string) => void }) {
               immediately. Downgrading to Free turns off paid-only rules that exceed Free limits.
             </Text>
           </BlockStack>
-        </Card>
+        </Card> */}
       </BlockStack>
     </Page>
   );

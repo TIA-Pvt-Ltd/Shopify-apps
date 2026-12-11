@@ -72,7 +72,12 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
       const blocking = row.blocked && row.enabled;
       return api("/api/v1/countries/bulk", {
         method: "POST",
-        body: JSON.stringify({ action: blocking ? "allow" : "block", countryCodes: [row.code] }),
+        body: JSON.stringify({
+          action: blocking ? "allow" : "block",
+          countryCodes: [row.code],
+          mode: "permanent",
+          enabled: true,
+        }),
       });
     },
     onMutate: async (row) => {
@@ -83,11 +88,14 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
       client.setQueryData<CountryRow[]>(key, (current) =>
         current?.map((item) => (item.code === row.code ? { ...item, blocked: !blocking, enabled: !blocking } : item)),
       );
-      return { previous, key };
+      return { previous, key, wasBlocking: blocking };
+    },
+    onSuccess: (_data, row, context) => {
+      notify(context?.wasBlocking ? `${row.name} allowed` : `${row.name} blocked`);
     },
     onError: (error: Error, _row, context) => {
       if (context?.previous) client.setQueryData(context.key, context.previous);
-      notify(error.message);
+      notify(error.message || "Could not update country rule");
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["countries"] });
@@ -300,24 +308,31 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
                         </Text>
                       </IndexTable.Cell>
                       <IndexTable.Cell>
-                        <InlineStack align="end">
-                          <Button
-                            size="slim"
-                            variant={blocked ? "secondary" : "primary"}
-                            tone={blocked ? undefined : "critical"}
-                            loading={toggling}
-                            disabled={!blocked && !canBlock}
-                            onClick={() => {
-                              if (!blocked && !canBlock) {
-                                notify("Upgrade to Starter or Pro to block countries.");
-                                return;
-                              }
-                              toggle.mutate(row);
-                            }}
-                          >
-                            {blocked ? "Allow" : "Block"}
-                          </Button>
-                        </InlineStack>
+                        <div
+                          onClick={(event) => event.stopPropagation()}
+                          onMouseDown={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => event.stopPropagation()}
+                        >
+                          <InlineStack align="end">
+                            <Button
+                              size="slim"
+                              variant={blocked ? "secondary" : "primary"}
+                              tone={blocked ? undefined : "critical"}
+                              loading={toggling}
+                              disabled={toggle.isPending}
+                              onClick={() => {
+                                // Keep the button clickable so Free-plan users still get a toast.
+                                if (!blocked && !canBlock) {
+                                  notify("Country blocking requires Starter or Pro. Open Billing to upgrade.");
+                                  return;
+                                }
+                                toggle.mutate(row);
+                              }}
+                            >
+                              {blocked ? "Allow" : "Block"}
+                            </Button>
+                          </InlineStack>
+                        </div>
                       </IndexTable.Cell>
                     </IndexTable.Row>
                   );

@@ -64,7 +64,7 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     shopifyApiSecret: env.SHOPIFY_API_SECRET ?? "dev-api-secret",
     shopifyApiVersion: env.SHOPIFY_API_VERSION ?? "2026-10",
     shopifyScopes: (env.SHOPIFY_SCOPES ?? "read_themes,write_themes").split(",").map((scope) => scope.trim()).filter(Boolean),
-    shopifyBillingTest: env.SHOPIFY_BILLING_TEST !== "false",
+    shopifyBillingTest: env.SHOPIFY_BILLING_TEST === "true",
     allowDevAuth,
     devShopDomain: env.DEV_SHOP_DOMAIN ?? "dev-shop.myshopify.com",
     mongoUri: env.MONGODB_URI ?? "mongodb://127.0.0.1:27017/traffic_blocker",

@@ -3,6 +3,7 @@ dist
 coverage
 todo
 .env
+.env copy
 .env.local
 *.log
 .DS_Store
