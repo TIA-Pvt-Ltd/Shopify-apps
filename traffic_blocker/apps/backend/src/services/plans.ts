@@ -3,14 +3,15 @@ import { DEFAULT_BLOCKED_PAGE, type PlanId } from "@traffic-blocker/shared-types
 import { countriesInContinent, getCountry, type ContinentCode } from "@traffic-blocker/country-data";
 import { compileRuleset } from "../engines/compile.js";
 import type { CompiledCustomRule } from "../engines/rules.js";
-import { normalizePlanId, PLANS, withinLimit } from "../engines/plans.js";
+import { enforcementAction, normalizePlanId, PLANS, takeWithinLimit, withinLimit } from "../engines/plans.js";
 import { paymentRequired } from "../lib/errors.js";
-import { ASNBlock, CountryBlock, CustomRule, EdgeIntegration, IPBlock, Shop, Whitelist } from "../models/index.js";
+import { ASNBlock, Billing, CountryBlock, CustomRule, EdgeIntegration, IPBlock, Shop, Whitelist, type ShopDoc } from "../models/index.js";
 import type { RulesetCache } from "./cache.js";
 
-/** Billing is paused. Every shop is treated as Pro so rules are not capped. */
-export async function effectivePlan(_shopId: string): Promise<PlanId> {
-  return "PRO";
+/** Plan saved for the shop. Free does not block; paid plans use their published limits. */
+export async function effectivePlan(shopId: string): Promise<PlanId> {
+  const shop = await Shop.findById(shopId).select("plan");
+  return normalizePlanId(shop?.plan);
 }
 
 export async function assertCapacity(
@@ -71,26 +72,31 @@ export async function compileShop(shopId: string): Promise<ReturnType<typeof com
     CustomRule.find({ shopId }),
     EdgeIntegration.findOne({ shopId, protectionActive: true }),
   ]);
+  const plan = await effectivePlan(String(shop._id));
+  const limits = PLANS[plan].limits;
+  const blocking = limits.blocking;
   const customCrawlers = Array.isArray(settings.bot?.customCrawlers) ? settings.bot.customCrawlers : [];
   const actions: Record<string, "allow" | "block" | "monitor"> = {};
   for (const crawler of customCrawlers as Array<{ name?: string; action?: "allow" | "block" | "monitor" }>) {
-    if (crawler.name && crawler.action) actions[crawler.name] = crawler.action;
+    if (!crawler.name || !crawler.action) continue;
+    actions[crawler.name] = crawler.action === "block" && limits.botProtection !== "advanced" ? "monitor" : crawler.action;
   }
+  const byAge = <T extends { createdAt?: Date }>(rules: T[]) => [...rules].sort((left, right) => (left.createdAt?.getTime() ?? 0) - (right.createdAt?.getTime() ?? 0));
   return compileRuleset({
     shopId: String(shop._id),
     version: Date.now(),
     allowlistOverride: settings.allowlistOverride !== false,
     failMode: settings.failMode === "closed" ? "closed" : "open",
     enforcementMode: settings.enforcementMode === "edge" ? "edge" : "shopify_native",
-    edgeProtectionActive: Boolean(edge?.protectionActive),
-    countries: countries.map((rule) => ({
+    edgeProtectionActive: Boolean(edge?.protectionActive) && limits.edge,
+    countries: (blocking ? takeWithinLimit(byAge(countries), limits.countryBlocks, (rule) => rule.enabled) : []).map((rule) => ({
       id: String(rule._id),
       countryCode: rule.countryCode,
       enabled: rule.enabled,
       expiresAt: rule.expiresAt,
       schedule: rule.schedule ?? undefined,
     })),
-    ipBlocks: ipBlocks.map((rule) => ({
+    ipBlocks: (blocking ? takeWithinLimit(byAge(ipBlocks), limits.ipBlocks, (rule) => rule.enabled) : []).map((rule) => ({
       id: String(rule._id),
       cidr: rule.cidr,
       enabled: rule.enabled,
@@ -102,20 +108,20 @@ export async function compileShop(shopId: string): Promise<ReturnType<typeof com
       enabled: rule.enabled,
       expiresAt: rule.expiresAt,
     })),
-    asns: asns.map((rule) => ({
+    asns: (blocking ? takeWithinLimit(byAge(asns), limits.asnBlocks, (rule) => rule.enabled) : []).map((rule) => ({
       id: String(rule._id),
       asn: rule.asn,
       enabled: rule.enabled,
       expiresAt: rule.expiresAt,
     })),
-    customRules: rules.map((rule) => ({
+    customRules: (blocking ? takeWithinLimit(byAge(rules), limits.customRules, (rule) => rule.enabled) : rules).map((rule) => ({
       id: String(rule._id),
       name: rule.name,
       priority: rule.priority,
       enabled: rule.enabled,
       combinator: rule.combinator as "and" | "or",
       conditions: rule.conditions as CompiledCustomRule["conditions"],
-      action: rule.action as CompiledCustomRule["action"],
+      action: enforcementAction(plan, rule.action as CompiledCustomRule["action"]),
       expiresAt: rule.expiresAt?.toISOString(),
       schedule: rule.schedule ?? undefined,
     })),
@@ -123,17 +129,17 @@ export async function compileShop(shopId: string): Promise<ReturnType<typeof com
       allowVerifiedSearchCrawlers: settings.bot?.allowVerifiedSearchCrawlers !== false,
       allowVerifiedAiCrawlers: settings.bot?.allowVerifiedAiCrawlers === true,
       customCrawlerActions: actions,
-      unknownBotAction: (settings.bot?.unknownBotAction as CompiledCustomRule["action"]) ?? "monitor",
-      maliciousBotAction: (settings.bot?.maliciousBotAction as CompiledCustomRule["action"]) ?? "block",
-      datacenterAction: (settings.bot?.datacenterAction as CompiledCustomRule["action"]) ?? "monitor",
+      unknownBotAction: enforcementAction(plan, (settings.bot?.unknownBotAction as CompiledCustomRule["action"]) ?? "monitor"),
+      maliciousBotAction: enforcementAction(plan, (settings.bot?.maliciousBotAction as CompiledCustomRule["action"]) ?? "block"),
+      datacenterAction: enforcementAction(plan, (settings.bot?.datacenterAction as CompiledCustomRule["action"]) ?? "monitor"),
     },
     vpn: {
-      vpnAction: (settings.vpn?.vpnAction as CompiledCustomRule["action"]) ?? "monitor",
-      proxyAction: (settings.vpn?.proxyAction as CompiledCustomRule["action"]) ?? "monitor",
-      torAction: (settings.vpn?.torAction as CompiledCustomRule["action"]) ?? "challenge",
+      vpnAction: enforcementAction(plan, (settings.vpn?.vpnAction as CompiledCustomRule["action"]) ?? "monitor"),
+      proxyAction: enforcementAction(plan, (settings.vpn?.proxyAction as CompiledCustomRule["action"]) ?? "monitor"),
+      torAction: enforcementAction(plan, (settings.vpn?.torAction as CompiledCustomRule["action"]) ?? "challenge"),
     },
     rateLimit: {
-      enabled: settings.rateLimit?.enabled !== false,
+      enabled: blocking && settings.rateLimit?.enabled !== false,
       requestsPerSecond: settings.rateLimit?.requestsPerSecond ?? 10,
       requestsPerMinute: settings.rateLimit?.requestsPerMinute ?? 120,
       requestsPerHour: settings.rateLimit?.requestsPerHour ?? 2000,
@@ -154,6 +160,26 @@ export async function publishRules(shopId: string, cache: RulesetCache): Promise
 export async function refreshRules(shopId: string, cache: RulesetCache): Promise<void> {
   await cache.invalidate(shopId);
   await publishRules(shopId, cache);
+}
+
+/** Save the Shopify plan and rebuild enforcement when it changes. */
+export async function saveShopPlan(shop: ShopDoc, plan: PlanId, cache?: RulesetCache, rebuild = false): Promise<PlanId> {
+  const previous = normalizePlanId(shop.plan);
+  const status = plan === "FREE" ? "inactive" : "active";
+  if (shop.plan !== plan) {
+    shop.plan = plan;
+    await shop.save();
+  }
+  let billing = await Billing.findOne({ shopId: shop._id });
+  if (!billing) billing = new Billing({ shopId: shop._id, plan, status });
+  if (billing.plan !== plan || billing.status !== status) {
+    billing.plan = plan;
+    billing.status = status;
+    billing.shopifyPlanName = plan.toLowerCase();
+    await billing.save();
+  }
+  if (cache && (previous !== plan || rebuild)) await refreshRules(String(shop._id), cache);
+  return plan;
 }
 
 export async function enforcePlanCaps(shopId: string, plan: PlanId): Promise<void> {

@@ -13,6 +13,7 @@ import { EventsPage } from "./pages/Events";
 import { BlockedPageEditor } from "./pages/BlockedPage";
 import { SettingsPage } from "./pages/Settings";
 import { BillingPage } from "./pages/Billing";
+import { useSyncPublishedPlan } from "./syncPlan";
 
 export function App() {
   const location = useLocation();
@@ -22,6 +23,7 @@ export function App() {
   const fetchStarted = useRef(false);
   const fetching = useIsFetching();
   const search = location.search;
+  useSyncPublishedPlan();
 
   if (location.pathname !== navPath) {
     setNavPath(location.pathname);

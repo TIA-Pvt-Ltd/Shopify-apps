@@ -5,7 +5,7 @@ import { classifyBot, verifyCrawler } from "../src/engines/bot.js";
 import { renderBlockedPage } from "../src/engines/blocked-page.js";
 import { MemoryRateLimitStore, snapshotRates } from "../src/engines/rate-limit.js";
 import { buildCloudflareExpression, MockEdgeProvider, runEdgeDeployment, staticCompatibility } from "../src/engines/edge.js";
-import { entitledPlan, intervalFromBillingPeriod, managedPricingUrl, pickPartnerSubscription, planFromPartnerName, planFromSubscriptionHandles, publishedPlanCards, trialEndFrom, usageViolations, withinLimit, PLANS } from "../src/engines/plans.js";
+import { blockedPageForPlan, enforcementAction, entitledPlan, intervalFromBillingPeriod, managedPricingUrl, pickPartnerSubscription, planFromActiveSubscriptions, planFromPartnerName, planFromSubscriptionHandles, planFromSubscriptionWebhook, publishedPlanCards, takeWithinLimit, trialEndFrom, usageViolations, withinLimit, PLANS } from "../src/engines/plans.js";
 import { formatPlanPrice, readActiveSubscription } from "../src/engines/partner-subscription.js";
 import { adminErrorText } from "../src/shopify/admin.js";
 import { isPartnerCredentialError, partnerCredentialMessage } from "../src/services/shopify-billing.js";
@@ -17,7 +17,7 @@ import { assess, type FirewallDeps, type ShopRuntime } from "../src/services/fir
 import { MapGeoIp } from "../src/engines/geoip.js";
 import { ListIntelligence } from "../src/engines/intelligence.js";
 import { verifyAppProxySignature } from "../src/shopify/auth.js";
-import { DEFAULT_BLOCKED_PAGE } from "@traffic-blocker/shared-types";
+import { DEFAULT_BLOCKED_PAGE, type BlockedPageContent } from "@traffic-blocker/shared-types";
 
 function ruleset(partial: Partial<CompiledRuleset> = {}): CompiledRuleset {
   return { ...emptyRuleset("shop"), ...partial };
@@ -332,6 +332,10 @@ describe("rate limit and plans", () => {
       "countryBlocks",
     ]);
     expect(usageViolations("PRO", { countryBlocks: 1000, ipBlocks: 1000, asnBlocks: 1000, customRules: 1000 })).toEqual([]);
+    expect(enforcementAction("FREE", "block")).toBe("monitor");
+    expect(enforcementAction("FREE", "challenge")).toBe("monitor");
+    expect(enforcementAction("FREE", "allow")).toBe("allow");
+    expect(enforcementAction("STARTER", "block")).toBe("block");
   });
 });
 
@@ -347,6 +351,7 @@ describe("live decision path", () => {
       customCrawlers: [],
       autoBlock: false,
       autoBlockMinutes: 60,
+      plan: "PRO",
     };
     const deps: FirewallDeps = {
       loadShop: async () => shop,
@@ -374,6 +379,38 @@ describe("live decision path", () => {
     expect(still.action).toBe("block");
     expect(records[0]).toBe("country_blocked");
   });
+
+  it("records a VPN on the Free plan without blocking the visitor", async () => {
+    const shop: ShopRuntime = {
+      id: "shop",
+      domain: "bot-blocker-yrd4kx7e.myshopify.com",
+      ipSalt: "salt",
+      ruleset: ruleset({ vpnAction: "block" }),
+      blockedPage: DEFAULT_BLOCKED_PAGE,
+      customCrawlers: [],
+      autoBlock: false,
+      autoBlockMinutes: 60,
+      plan: "FREE",
+    };
+    const deps: FirewallDeps = {
+      loadShop: async () => shop,
+      geoip: new MapGeoIp({ "203.0.113.5": { countryCode: "US", asn: 133618 } }),
+      intel: new ListIntelligence(),
+      rates: new MemoryRateLimitStore(),
+      dns: { async reverse() { return []; }, async resolve() { return []; } },
+      signingSecret: "secret",
+      sink: { record() {} },
+    };
+    const decision = await assess(deps, {
+      shop: shop.domain,
+      ip: "203.0.113.5",
+      path: "/",
+      userAgent: "Mozilla/5.0",
+    }, shop, true);
+    expect(decision.action).toBe("monitor");
+    expect(decision.reason).toBe("vpn_detected");
+    expect(decision.blockedPageHtml).toBeUndefined();
+  });
 });
 
 describe("Shopify App Pricing plans", () => {
@@ -389,16 +426,29 @@ describe("Shopify App Pricing plans", () => {
   it("maps published plan names onto app entitlements", () => {
     expect(planFromPartnerName("starter")).toBe("STARTER");
     expect(planFromPartnerName("Pro")).toBe("PRO");
+    expect(planFromPartnerName("free")).toBe("FREE");
     expect(planFromPartnerName("shopify test")).toBe("PRO");
     expect(planFromPartnerName("shopify-test")).toBe("PRO");
     expect(planFromPartnerName("unknown")).toBeNull();
+    expect(planFromSubscriptionWebhook("ACTIVE", "Starter")).toBe("STARTER");
+    expect(planFromSubscriptionWebhook("CANCELLED", "Starter")).toBe("FREE");
+    expect(planFromSubscriptionWebhook("ACTIVE", "unknown")).toBeNull();
+    expect(planFromActiveSubscriptions([])).toBe("FREE");
+    expect(planFromActiveSubscriptions([{ name: "Starter", status: "ACTIVE" }])).toBe("STARTER");
+    expect(planFromActiveSubscriptions([{ name: "Pro", status: "ACTIVE" }, { name: "Starter", status: "ACTIVE" }])).toBe("PRO");
+    expect(planFromActiveSubscriptions([{ name: "Starter", status: "CANCELLED" }])).toBe("FREE");
+    expect(takeWithinLimit([{ id: "a", enabled: true }, { id: "b", enabled: true }, { id: "c", enabled: false }], 1, (rule) => rule.enabled).map((rule) => rule.id)).toEqual(["a", "c"]);
+    const custom = { ...DEFAULT_BLOCKED_PAGE, mode: "redirect", redirectUrl: "https://example.com" } as BlockedPageContent;
+    expect(blockedPageForPlan(custom, "FREE").mode).toBe("generated");
+    expect(blockedPageForPlan(custom, "STARTER").mode).toBe("generated");
+    expect(blockedPageForPlan(custom, "PRO").mode).toBe("redirect");
     expect(planFromSubscriptionHandles(["starter", "pro"])).toBe("PRO");
     expect(intervalFromBillingPeriod("ANNUAL")).toBe("ANNUAL");
     expect(intervalFromBillingPeriod("EVERY_30_DAYS")).toBe("EVERY_30_DAYS");
   });
 
   it("builds the managed pricing page for the app handle", () => {
-    expect(managedPricingUrl(process.env.DEV_SHOP_DOMAIN as string, "bot-blocker-5")).toBe(
+    expect(managedPricingUrl(process.env.DEV_SHOP_DOMAIN ?? "bot-blocker-yrd4kx7e.myshopify.com", "bot-blocker-5")).toBe(
       "https://admin.shopify.com/store/bot-blocker-yrd4kx7e/charges/bot-blocker-5/pricing_plans",
     );
   });

@@ -1,4 +1,4 @@
-import type { BillingInterval, PlanId, PlanLimits } from "@traffic-blocker/shared-types";
+import { DEFAULT_BLOCKED_PAGE, type Action, type BillingInterval, type BlockedPageContent, type PlanId, type PlanLimits } from "@traffic-blocker/shared-types";
 
 export interface PlanDefinition {
   id: PlanId;
@@ -149,6 +149,7 @@ export function planPrice(plan: PlanId, interval: BillingInterval): number {
 
 /** Partner Dashboard plan names → app entitlements. Matching is case-insensitive. */
 const PARTNER_PLAN_NAMES: Record<string, PlanId> = {
+  free: "FREE",
   starter: "STARTER",
   pro: "PRO",
   // Private $0 plan from the Partner Dashboard, used to exercise paid features.
@@ -159,7 +160,42 @@ const PARTNER_PLAN_NAMES: Record<string, PlanId> = {
 
 export function planFromPartnerName(name: string | null | undefined): PlanId | null {
   if (!name) return null;
-  return PARTNER_PLAN_NAMES[name.trim().toLowerCase()] ?? null;
+  const key = name.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  return PARTNER_PLAN_NAMES[key] ?? PARTNER_PLAN_NAMES[key.replace(/ /g, "-")] ?? PARTNER_PLAN_NAMES[key.replace(/ /g, "_")] ?? null;
+}
+
+/** Plan to store after Shopify sends app_subscriptions/update. Inactive subscriptions return Free. */
+export function planFromSubscriptionWebhook(status: string | null | undefined, name: string | null | undefined): PlanId | null {
+  if (!status?.trim()) return planFromPartnerName(name);
+  if (status.trim().toUpperCase() !== "ACTIVE") return "FREE";
+  return planFromPartnerName(name);
+}
+
+/** Current Shopify plan. No active subscription is Free. An unrecognized active name returns null. */
+export function planFromActiveSubscriptions(subscriptions: Array<{ name?: string | null; status?: string | null }>): PlanId | null {
+  const active = subscriptions.filter((item) => (item.status ?? "").trim().toUpperCase() === "ACTIVE");
+  if (active.length === 0) return "FREE";
+  return planFromSubscriptionHandles(active.map((item) => item.name));
+}
+
+/** Keep the oldest enabled rules inside the plan quota. A null limit means unlimited. */
+export function takeWithinLimit<T>(rules: T[], limit: number | null, enabled: (rule: T) => boolean): T[] {
+  if (limit === null) return rules;
+  let kept = 0;
+  return rules.filter((rule) => {
+    if (!enabled(rule)) return true;
+    if (kept >= limit) return false;
+    kept += 1;
+    return true;
+  });
+}
+
+/** Restriction page the plan allows. Starter keeps the generated page. Pro keeps a custom page. */
+export function blockedPageForPlan(page: BlockedPageContent, plan: PlanId): BlockedPageContent {
+  const tier = PLANS[plan].limits.restrictionPage;
+  if (tier === "full") return page;
+  if (tier === "default" && page.mode === "generated") return page;
+  return DEFAULT_BLOCKED_PAGE;
 }
 
 /** Shopify-hosted plan picker for apps using managed App Pricing. */
@@ -202,6 +238,13 @@ export function entitledPlan(
     return normalizePlanId(billing.plan);
   }
   return "FREE";
+}
+
+/** Free is monitor-only. Block, challenge, and rate-limit actions are recorded as monitor. */
+export function enforcementAction(plan: PlanId, action: Action): Action {
+  if (PLANS[plan].limits.blocking) return action;
+  if (action === "allow" || action === "monitor") return action;
+  return "monitor";
 }
 
 export function withinLimit(limit: number | null, used: number): boolean {

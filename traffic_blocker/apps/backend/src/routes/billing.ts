@@ -1,8 +1,10 @@
 import type { Router } from "express";
+import { z } from "zod";
 import { shopSettingsSchema } from "@traffic-blocker/rule-schemas";
-import { PLANS } from "../engines/plans.js";
+import { planFromActiveSubscriptions, planFromPartnerName, PLANS } from "../engines/plans.js";
 import { sendData } from "../lib/http.js";
-import { effectivePlan } from "../services/plans.js";
+import { logger } from "../logger.js";
+import { effectivePlan, saveShopPlan } from "../services/plans.js";
 import { loadBillingPage } from "../services/shopify-billing.js";
 import { asyncRoute, publicSettings, protectionStatus, refresh, shopOf, type AppRuntime } from "../http/shared.js";
 
@@ -11,6 +13,24 @@ export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
     const header = req.header("authorization") ?? "";
     const sessionToken = header.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
     sendData(res, await loadBillingPage(shopOf(req), runtime.config, sessionToken));
+  }));
+
+  router.put("/shops/plan", asyncRoute(async (req, res) => {
+    const shop = shopOf(req);
+    const body = z.object({
+      planHandle: z.string().max(80).optional(),
+      subscriptions: z.array(z.object({
+        name: z.string().max(80),
+        status: z.string().max(40),
+      })).max(20).optional(),
+    }).parse(req.body);
+    const fromHandle = planFromPartnerName(body.planHandle);
+    const fromSubscriptions = body.subscriptions ? planFromActiveSubscriptions(body.subscriptions) : null;
+    const reported = fromHandle ?? fromSubscriptions;
+    const plan = reported ?? await effectivePlan(String(shop._id));
+    if (reported) await saveShopPlan(shop, reported, runtime.cache, Boolean(body.planHandle));
+    logger.info({ shop: shop.shopDomain, plan, planHandle: body.planHandle ?? null }, "shop plan synced");
+    sendData(res, { plan, limits: PLANS[plan].limits });
   }));
 
   router.get("/shops/me", asyncRoute(async (req, res) => {

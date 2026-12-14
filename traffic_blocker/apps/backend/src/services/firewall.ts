@@ -1,9 +1,10 @@
-import type { Action, TrafficClassification } from "@traffic-blocker/shared-types";
+import type { Action, PlanId, TrafficClassification } from "@traffic-blocker/shared-types";
 import { NATIVE_PROTECTION_SUMMARY } from "@traffic-blocker/shared-types";
 import { classifySource, contributesToAllowed, contributesToBlocked, isApprovedSession, isBotClassification } from "@traffic-blocker/analytics-utils";
 import { getCountry } from "@traffic-blocker/country-data";
 import { classifyBot, verifyCrawler, type CrawlerDefinition, type DnsVerifier } from "../engines/bot.js";
 import { renderBlockedPage } from "../engines/blocked-page.js";
+import { enforcementAction } from "../engines/plans.js";
 import { evaluate, type CompiledRuleset } from "../engines/rules.js";
 import type { GeoIpProvider } from "../engines/geoip.js";
 import type { IntelligenceProvider } from "../engines/intelligence.js";
@@ -22,6 +23,7 @@ export interface ShopRuntime {
   customCrawlers: CrawlerDefinition[];
   autoBlock: boolean;
   autoBlockMinutes: number;
+  plan: PlanId;
 }
 
 export interface TrafficRecord {
@@ -160,6 +162,7 @@ export async function assess(deps: FirewallDeps, input: DecideInput, shop: ShopR
       behavior: rates.perMinute > 30 ? "repeated" : "normal",
       now: occurredAt,
     });
+    evaluation = { ...evaluation, action: enforcementAction(shop.plan, evaluation.action) };
     const clearance = input.clearance ? readClearance(deps.signingSecret, input.clearance) : null;
     const ipHash = hashIp(input.ip, shop.ipSalt);
     if (

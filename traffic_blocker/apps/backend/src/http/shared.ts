@@ -14,6 +14,7 @@ import { sanitizeShopDomain, verifySessionToken } from "../shopify/auth.js";
 import { activateWebPixel, exchangeSessionToken, registerWebhooks } from "../shopify/admin.js";
 import { defaultDns, type FirewallDeps, type ShopRuntime, type TrafficRecord } from "../services/firewall.js";
 import { recordLater } from "../services/traffic.js";
+import { blockedPageForPlan, normalizePlanId, PLANS } from "../engines/plans.js";
 import { compileShop, publishRules } from "../services/plans.js";
 import type { RulesetCache } from "../services/cache.js";
 import type { GeoIpProvider } from "../engines/geoip.js";
@@ -177,12 +178,13 @@ export async function loadRuntime(runtime: AppRuntime, domain: string): Promise<
     ruleset = (await runtime.cache.get(id)) ?? compiled;
   }
   const custom = Array.isArray(settings.bot?.customCrawlers) ? settings.bot.customCrawlers : [];
+  const plan = normalizePlanId(shop.plan);
   return {
     id,
     domain: shop.shopDomain,
     ipSalt: shop.ipSalt,
     ruleset,
-    blockedPage: (settings.blockedPage as BlockedPageContent) ?? DEFAULT_BLOCKED_PAGE,
+    blockedPage: blockedPageForPlan((settings.blockedPage as BlockedPageContent) ?? DEFAULT_BLOCKED_PAGE, plan),
     customCrawlers: (custom as Array<{ name: string; action: "allow" | "block" | "monitor"; dnsSuffixes?: string[]; cidrs?: string[] }>).map((crawler) => ({
       name: crawler.name,
       kind: "custom" as const,
@@ -190,8 +192,9 @@ export async function loadRuntime(runtime: AppRuntime, domain: string): Promise<
       dnsSuffixes: crawler.dnsSuffixes ?? [],
       cidrs: crawler.cidrs ?? [],
     })),
-    autoBlock: settings.bot?.autoBlock === true,
+    autoBlock: PLANS[plan].limits.botProtection === "advanced" && settings.bot?.autoBlock === true,
     autoBlockMinutes: settings.bot?.autoBlockMinutes ?? 60,
+    plan,
   };
 }
 

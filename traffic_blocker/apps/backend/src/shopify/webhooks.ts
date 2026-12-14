@@ -1,3 +1,5 @@
+import { planFromSubscriptionWebhook } from "../engines/plans.js";
+import { logger } from "../logger.js";
 import {
   AnalyticsDaily,
   ASNBlock,
@@ -14,14 +16,16 @@ import {
   Shop,
   TrafficSession,
   Whitelist,
+  type ShopDoc,
 } from "../models/index.js";
 import type { RulesetCache } from "../services/cache.js";
+import { saveShopPlan } from "../services/plans.js";
 
 export async function handleWebhook(
   shopDomain: string,
   topic: string,
-  _payload: Record<string, unknown>,
-  _cache: RulesetCache,
+  payload: Record<string, unknown>,
+  cache: RulesetCache,
 ): Promise<void> {
   const shop = await Shop.findOne({ shopDomain });
   if (topic === "app/uninstalled" && shop) {
@@ -48,6 +52,23 @@ export async function handleWebhook(
     });
   }
   if (topic === "shop/redact") await deleteShopData(shopDomain);
+  if (topic === "app_subscriptions/update" && shop) await applySubscriptionUpdate(shop as ShopDoc, payload, cache);
+}
+
+async function applySubscriptionUpdate(
+  shop: ShopDoc,
+  payload: Record<string, unknown>,
+  cache: RulesetCache,
+): Promise<void> {
+  const subscription = (payload.app_subscription ?? payload) as { name?: unknown; status?: unknown; plan_handle?: unknown };
+  const status = typeof subscription.status === "string" ? subscription.status : "";
+  const name = typeof subscription.name === "string" ? subscription.name : "";
+  const handle = typeof subscription.plan_handle === "string" ? subscription.plan_handle : "";
+  const plan = planFromSubscriptionWebhook(status, name || handle);
+  if (!plan) return;
+  const saved = await saveShopPlan(shop, plan, cache);
+  if (saved !== plan) return;
+  logger.info({ shop: shop.shopDomain, plan, status }, "subscription plan updated");
 }
 
 export async function deleteShopData(shopDomain: string): Promise<void> {
