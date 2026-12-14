@@ -398,7 +398,7 @@ describe("Shopify App Pricing plans", () => {
   });
 
   it("builds the managed pricing page for the app handle", () => {
-    expect(managedPricingUrl("bot-blocker-yrd4kx7e.myshopify.com", "bot-blocker-5")).toBe(
+    expect(managedPricingUrl(process.env.DEV_SHOP_DOMAIN as string, "bot-blocker-5")).toBe(
       "https://admin.shopify.com/store/bot-blocker-yrd4kx7e/charges/bot-blocker-5/pricing_plans",
     );
   });
