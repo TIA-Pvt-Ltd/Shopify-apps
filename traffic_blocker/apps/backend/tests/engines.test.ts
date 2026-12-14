@@ -5,7 +5,10 @@ import { classifyBot, verifyCrawler } from "../src/engines/bot.js";
 import { renderBlockedPage } from "../src/engines/blocked-page.js";
 import { MemoryRateLimitStore, snapshotRates } from "../src/engines/rate-limit.js";
 import { buildCloudflareExpression, MockEdgeProvider, runEdgeDeployment, staticCompatibility } from "../src/engines/edge.js";
-import { entitledPlan, intervalFromBillingPeriod, managedPricingUrl, pickPartnerSubscription, planFromPartnerName, planFromSubscriptionHandles, trialEndFrom, usageViolations, withinLimit, PLANS } from "../src/engines/plans.js";
+import { entitledPlan, intervalFromBillingPeriod, managedPricingUrl, pickPartnerSubscription, planFromPartnerName, planFromSubscriptionHandles, publishedPlanCards, trialEndFrom, usageViolations, withinLimit, PLANS } from "../src/engines/plans.js";
+import { formatPlanPrice, readActiveSubscription } from "../src/engines/partner-subscription.js";
+import { adminErrorText } from "../src/shopify/admin.js";
+import { isPartnerCredentialError, partnerCredentialMessage } from "../src/services/shopify-billing.js";
 import { createSessionToken, verifyOauthHmac, verifySessionToken, verifyWebhookHmac } from "../src/shopify/auth.js";
 import { createHmac } from "node:crypto";
 import { contributesToAllowed, contributesToBlocked, isApprovedSession, toCsv } from "@traffic-blocker/analytics-utils";
@@ -279,7 +282,7 @@ describe("edge deployment", () => {
     const expression = buildCloudflareExpression(ruleset({ countryBlocks: [{ id: "c", countryCode: "IN", enabled: true }] }));
     expect(expression).toContain("IN");
     const provider = new MockEdgeProvider();
-    provider.simulated = false as unknown as true;
+    (provider as any).simulated = false;
     const failing = {
       ...provider,
       simulated: false,
@@ -375,11 +378,12 @@ describe("live decision path", () => {
 
 describe("Shopify App Pricing plans", () => {
   it("matches the Partner Dashboard public prices", () => {
-    expect(PLANS.STARTER.monthlyPrice).toBe(28);
+    expect(PLANS.STARTER.monthlyPrice).toBe(29);
     expect(PLANS.STARTER.trialDays).toBe(7);
     expect(PLANS.PRO.monthlyPrice).toBe(79);
     expect(PLANS.PRO.trialDays).toBe(7);
     expect(PLANS.FREE.monthlyPrice).toBe(0);
+    expect(publishedPlanCards().map((plan) => plan.priceLabel)).toEqual(["Free", "$29/month", "$79/month"]);
   });
 
   it("maps published plan names onto app entitlements", () => {
@@ -394,8 +398,8 @@ describe("Shopify App Pricing plans", () => {
   });
 
   it("builds the managed pricing page for the app handle", () => {
-    expect(managedPricingUrl("bot-blocker-yrd4kx7e.myshopify.com", "traffic-blocker")).toBe(
-      "https://admin.shopify.com/store/bot-blocker-yrd4kx7e/charges/traffic-blocker/pricing_plans",
+    expect(managedPricingUrl("bot-blocker-yrd4kx7e.myshopify.com", "bot-blocker-5")).toBe(
+      "https://admin.shopify.com/store/bot-blocker-yrd4kx7e/charges/bot-blocker-5/pricing_plans",
     );
   });
 
@@ -406,6 +410,33 @@ describe("Shopify App Pricing plans", () => {
     expect(entitledPlan({ status: "trial", plan: "PRO", trialEndsAt })).toBe("PRO");
     expect(entitledPlan({ status: "trial", plan: "STARTER", trialEndsAt: new Date(Date.now() - 1000) })).toBe("FREE");
     expect(entitledPlan({ status: "active", plan: "STARTER" })).toBe("STARTER");
+  });
+
+  it("reads the billed plan from a Partner API subscription", () => {
+    expect(formatPlanPrice("29.00", "USD", "EVERY_30_DAYS")).toBe("$29/month");
+    const plan = readActiveSubscription({
+      billingPeriod: "EVERY_30_DAYS",
+      cancelAtEndOfCycle: false,
+      trialEndsAt: "2026-12-21T00:00:00Z",
+      currentBillingCycle: { endTime: "2027-01-14T00:00:00Z" },
+      items: [{ handle: "starter", description: "Starter", price: { currency: "USD", amount: "29.00" } }],
+      pendingUpdate: { items: [{ handle: "pro" }] },
+    });
+    expect(plan).toMatchObject({
+      handle: "starter",
+      name: "Starter",
+      priceLabel: "$29/month",
+      plan: "STARTER",
+      pendingHandle: "pro",
+      periodEndsAt: "2027-01-14T00:00:00Z",
+    });
+    expect(readActiveSubscription(null)).toBeNull();
+    expect(adminErrorText({ errors: "[API] Non-expiring access tokens are no longer accepted" })).toContain("Non-expiring");
+    expect(partnerCredentialMessage("shpua_example")).toMatch(/Partner API client/);
+    expect(partnerCredentialMessage("partner-token", "Invalid access token")).toMatch(/rejected the Partner API token/);
+    expect(isPartnerCredentialError("partner-token", partnerCredentialMessage("partner-token", "Invalid access token") ?? "")).toBe(true);
+    expect(partnerCredentialMessage("partner-token")).toBeNull();
+    expect(readActiveSubscription({ items: [{ handle: "starter", price: { __typename: "TieredPrice" } }] })?.priceLabel).toBe("Usage-based");
   });
 
   it("prefers an active Pro subscription over Starter", () => {

@@ -21,11 +21,51 @@ export async function shopifyGraphql<T>(
     },
     body: JSON.stringify({ query, variables }),
   });
-  if (!response.ok) throw new Error(`Shopify Admin API returned ${response.status}`);
+  if (!response.ok) {
+    const text = await response.text();
+    let detail = "";
+    try {
+      detail = adminErrorText(JSON.parse(text));
+    } catch {
+      detail = text.trim().slice(0, 240);
+    }
+    throw new Error(detail ? `Shopify Admin API returned ${response.status}: ${detail}` : `Shopify Admin API returned ${response.status}`);
+  }
   const body = (await response.json()) as GraphqlResult<T>;
   if (body.errors?.length) throw new Error(body.errors.map((error) => error.message).join("; "));
   if (!body.data) throw new Error("Shopify Admin API returned an empty payload");
   return body.data;
+}
+
+export function adminErrorText(body: unknown): string {
+  if (!body || typeof body !== "object") return "";
+  const errors = (body as { errors?: unknown; error_description?: unknown; error?: unknown }).errors;
+  if (typeof errors === "string") return errors;
+  if (Array.isArray(errors)) {
+    return errors.map((error) => (error && typeof error === "object" && "message" in error && typeof error.message === "string" ? error.message : "")).filter(Boolean).join("; ");
+  }
+  const record = body as { error_description?: unknown; error?: unknown };
+  if (typeof record.error_description === "string") return record.error_description;
+  if (typeof record.error === "string") return record.error;
+  return "";
+}
+
+/** App token for the dev store that owns this app. Shopify rejects stored non-expiring offline tokens. */
+export async function requestClientCredentials(shop: string, config: AppConfig, fetchImpl: typeof fetch = fetch): Promise<{ access_token: string; scope: string }> {
+  const response = await fetchImpl(`https://${shop}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: config.shopifyApiKey,
+      client_secret: config.shopifyApiSecret,
+    }),
+  });
+  const body = (await response.json().catch(() => null)) as { access_token?: string; scope?: string } | null;
+  if (!response.ok || !body?.access_token) {
+    throw new Error(adminErrorText(body) || `Shopify client credentials failed (${response.status})`);
+  }
+  return { access_token: body.access_token, scope: body.scope ?? "" };
 }
 
 export async function exchangeSessionToken(shop: string, sessionToken: string, config: AppConfig, fetchImpl: typeof fetch = fetch): Promise<{ access_token: string; scope: string }> {

@@ -1,6 +1,7 @@
 type = "web_pixel_extension"
 name = "traffic-pixel"
 runtime_context = "strict"
+uid = "56add269-75b1-1627-6d6b-2a38be3face474fb14e6"
 
 [customer_privacy]
 analytics = true

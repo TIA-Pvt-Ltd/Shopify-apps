@@ -12,6 +12,7 @@ import { RulesPage } from "./pages/Rules";
 import { EventsPage } from "./pages/Events";
 import { BlockedPageEditor } from "./pages/BlockedPage";
 import { SettingsPage } from "./pages/Settings";
+import { BillingPage } from "./pages/Billing";
 
 export function App() {
   const location = useLocation();
@@ -53,6 +54,7 @@ export function App() {
           <Route path="/rules" element={<RulesPage notify={setToast} />} />
           <Route path="/events" element={<EventsPage />} />
           <Route path="/blocked-page" element={<BlockedPageEditor notify={setToast} />} />
+          <Route path="/billing" element={<BillingPage />} />
           <Route path="/settings" element={<SettingsPage notify={setToast} />} />
           <Route path="*" element={<Navigate to={"/" + search} replace />} />
         </Routes>

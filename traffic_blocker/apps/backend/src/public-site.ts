@@ -192,7 +192,7 @@ export function renderHomePage(): string {
       <section class="section wrap" aria-label="Plans">
         <div class="plans">
           <article class="plan"><h2>Free</h2><p class="price">$0 <span>forever</span></p><p>Report-only protection and 7 days of history.</p></article>
-          <article class="plan featured"><h2>Starter</h2><p class="price">$28 <span>/ month</span></p><p>Blocking, rule quotas, and a 7-day trial.</p></article>
+          <article class="plan featured"><h2>Starter</h2><p class="price">$29 <span>/ month</span></p><p>Blocking, rule quotas, and a 7-day trial.</p></article>
           <article class="plan"><h2>Pro</h2><p class="price">$79 <span>/ month</span></p><p>Unlimited rules, advanced bots, and a 7-day trial.</p></article>
         </div>
       </section>
@@ -330,7 +330,7 @@ export function renderTermsPage(): string {
     <h2>3. Plans, billing, and trial</h2>
     <ul>
       <li><strong>Billing through Shopify.</strong> Paid plans are the plans published for this app in Shopify. Shopify charges them on your store invoice. We never see or store your payment details.</li>
-      <li><strong>Prices.</strong> Free is $0 and does not block traffic. Starter is $28 per month. Pro is $79 per month. Paid plans include a 7-day trial, shown before you approve the charge. Prices exclude taxes Shopify adds.</li>
+      <li><strong>Prices.</strong> Free is $0 and does not block traffic. Starter is $29 per month. Pro is $79 per month. Paid plans include a 7-day trial, shown before you approve the charge. Prices exclude taxes Shopify adds.</li>
       <li><strong>Changing plans.</strong> You change plans on Shopify’s pricing page, opened from the app. Shopify applies its own proration rules.</li>
       <li><strong>Refunds.</strong> Except where the law or Shopify’s policies require it, charges are not refunded by us for unused time in a billing period.</li>
     </ul>

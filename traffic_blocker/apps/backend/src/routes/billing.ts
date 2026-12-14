@@ -3,9 +3,16 @@ import { shopSettingsSchema } from "@traffic-blocker/rule-schemas";
 import { PLANS } from "../engines/plans.js";
 import { sendData } from "../lib/http.js";
 import { effectivePlan } from "../services/plans.js";
+import { loadBillingPage } from "../services/shopify-billing.js";
 import { asyncRoute, publicSettings, protectionStatus, refresh, shopOf, type AppRuntime } from "../http/shared.js";
 
 export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
+  router.get("/billing", asyncRoute(async (req, res) => {
+    const header = req.header("authorization") ?? "";
+    const sessionToken = header.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
+    sendData(res, await loadBillingPage(shopOf(req), runtime.config, sessionToken));
+  }));
+
   router.get("/shops/me", asyncRoute(async (req, res) => {
     const shop = shopOf(req);
     const plan = await effectivePlan(String(shop._id));

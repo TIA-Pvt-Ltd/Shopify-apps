@@ -13,7 +13,7 @@ export interface PlanDefinition {
 /**
  * Entitlements for the plans published in Shopify Partners → Pricing.
  * Shopify charges the published price. This catalog only decides what each plan unlocks.
- * Public plans: starter $28/month (7-day trial), pro $79/month (7-day trial).
+ * Public plans: starter $29/month (7-day trial), pro $79/month (7-day trial).
  */
 export const PLANS: Record<PlanId, PlanDefinition> = {
   FREE: {
@@ -41,7 +41,7 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
     id: "STARTER",
     name: "Starter",
     description: "Blocking with country, IP, ASN, and custom rule quotas plus basic bot protection.",
-    monthlyPrice: 28,
+    monthlyPrice: 29,
     annualPrice: 0,
     trialDays: 7,
     limits: {
@@ -80,6 +80,46 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
     },
   },
 };
+
+export interface PublishedPlanCard {
+  id: PlanId;
+  name: string;
+  priceLabel: string;
+  trialLabel: string | null;
+  features: string[];
+}
+
+/** Plan cards for the admin. Prices match the public plans in Shopify app distribution. */
+export function publishedPlanCards(): PublishedPlanCard[] {
+  return (["FREE", "STARTER", "PRO"] as const).map((id) => {
+    const plan = PLANS[id];
+    return {
+      id,
+      name: plan.name,
+      priceLabel: plan.monthlyPrice === 0 ? "Free" : `$${plan.monthlyPrice}/month`,
+      trialLabel: plan.trialDays > 0 ? `${plan.trialDays}-day trial` : null,
+      features: featuresFor(plan),
+    };
+  });
+}
+
+function featuresFor(plan: PlanDefinition): string[] {
+  const limits = plan.limits;
+  const lines: string[] = [];
+  if (!limits.blocking) {
+    lines.push("Monitor storefront traffic");
+  } else {
+    lines.push(limits.countryBlocks === null ? "Block traffic from any country" : `Block traffic from ${limits.countryBlocks} countries`);
+    lines.push(limits.ipBlocks === null ? "Block any number of IP addresses" : `Block up to ${limits.ipBlocks} IP addresses`);
+    lines.push(limits.asnBlocks === null ? "Block any number of networks" : `Block up to ${limits.asnBlocks} networks`);
+    lines.push(limits.customRules === null ? "Unlimited custom rules" : `Create up to ${limits.customRules} custom rules`);
+    lines.push(limits.botProtection === "advanced" ? "Advanced bot controls" : "Basic bot blocking");
+    lines.push(limits.restrictionPage === "full" ? "Full restriction page" : "Default restriction page");
+    if (limits.edge) lines.push("Edge protection");
+  }
+  lines.push(`${limits.analyticsRetentionDays} days of history`);
+  return lines;
+}
 
 /** Map legacy plan ids from older installs onto the current Free / Starter / Pro catalog. */
 export function normalizePlanId(value: string | null | undefined): PlanId {

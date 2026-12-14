@@ -35,8 +35,13 @@ export interface AppConfig {
   cloudflareApiBase: string;
 }
 
-function shopifyAppGid(value: string | undefined): string {
+function unquote(value: string | undefined): string {
   const trimmed = value?.trim() ?? "";
+  return trimmed.replace(/^["']|["']$/g, "").trim();
+}
+
+function shopifyAppGid(value: string | undefined): string {
+  const trimmed = unquote(value);
   if (!trimmed) return "";
   if (trimmed.startsWith("gid://")) return trimmed;
   return `gid://shopify/App/${trimmed}`;
@@ -76,10 +81,10 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     shopifyApiVersion: env.SHOPIFY_API_VERSION ?? "2026-10",
     shopifyScopes: (env.SHOPIFY_SCOPES ?? "read_themes,write_themes").split(",").map((scope) => scope.trim()).filter(Boolean),
     shopifyBillingTest: env.SHOPIFY_BILLING_TEST === "true",
-    shopifyAppHandle: env.SHOPIFY_APP_HANDLE?.trim() || "traffic-blocker",
+    shopifyAppHandle: unquote(env.SHOPIFY_APP_HANDLE) || "bot-blocker-5",
     shopifyAppGid: shopifyAppGid(env.SHOPIFY_APP_GID),
-    shopifyPartnerOrgId: env.SHOPIFY_PARTNER_ORG_ID?.trim() ?? "",
-    shopifyPartnerAccessToken: env.SHOPIFY_PARTNER_API_ACCESS_TOKEN?.trim() ?? "",
+    shopifyPartnerOrgId: unquote(env.SHOPIFY_PARTNER_ORG_ID),
+    shopifyPartnerAccessToken: unquote(env.SHOPIFY_PARTNER_API_ACCESS_TOKEN),
     allowDevAuth,
     devShopDomain: env.DEV_SHOP_DOMAIN ?? "dev-shop.myshopify.com",
     mongoUri: env.MONGODB_URI ?? "mongodb://127.0.0.1:27017/traffic_blocker",
