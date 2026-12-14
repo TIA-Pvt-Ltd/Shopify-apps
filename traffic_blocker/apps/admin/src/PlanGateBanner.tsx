@@ -1,5 +1,6 @@
 import { Banner } from "@shopify/polaris";
 import { useLocation, useNavigate } from "react-router-dom";
+import { openPricingPlans, pricingUrlFromSearch } from "./pricing-url";
 
 export function PlanGateBanner({ title, detail }: { title: string; detail: string }) {
   const navigate = useNavigate();
@@ -8,7 +9,17 @@ export function PlanGateBanner({ title, detail }: { title: string; detail: strin
     <Banner
       tone="warning"
       title={title}
-      action={{ content: "View plans", onAction: () => navigate(`/billing${location.search}`) }}
+      action={{
+        content: "View plans",
+        onAction: () => {
+          const pricingUrl = pricingUrlFromSearch(location.search) ?? pricingUrlFromSearch(window.location.search);
+          if (pricingUrl) {
+            openPricingPlans(pricingUrl);
+            return;
+          }
+          navigate(`/billing${location.search}`);
+        },
+      }}
     >
       <p>{detail}</p>
     </Banner>
