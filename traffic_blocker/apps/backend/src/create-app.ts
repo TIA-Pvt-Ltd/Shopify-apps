@@ -33,6 +33,7 @@ import { mountRuleRoutes } from "./routes/rules.js";
 import { mountAnalyticsRoutes } from "./routes/analytics.js";
 import { mountEdgeRoutes } from "./routes/edge.js";
 import { mountBillingCallback, mountShopRoutes } from "./routes/billing.js";
+import { renderHomePage, renderPrivacyPage, renderSupportPage, renderTermsPage } from "./public-site.js";
 
 const oauthStates = new Map<string, { shop: string; expires: number }>();
 
@@ -264,8 +265,22 @@ export function createApp(runtime: AppRuntime): express.Express {
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const adminDist = path.resolve(here, "../../admin/dist");
+  const sendPublic = (html: string) => (_req: express.Request, res: express.Response) => {
+    res.type("html").send(html);
+  };
+  app.get("/support", sendPublic(renderSupportPage()));
+  app.get("/privacy", sendPublic(renderPrivacyPage()));
+  app.get("/terms", sendPublic(renderTermsPage()));
+  app.get("/", (req, res, next) => {
+    const embedded = Boolean(req.query.shop || req.query.host || req.query.embedded);
+    if (embedded) {
+      next();
+      return;
+    }
+    res.type("html").send(renderHomePage());
+  });
   app.use(express.static(adminDist));
-  app.get(/^(?!\/api|\/blocked-page\/|\/health).*/, (req, res, next) => {
+  app.get(/^(?!\/api|\/blocked-page\/|\/health|\/support|\/privacy|\/terms).*/, (req, res, next) => {
     if (req.method !== "GET") {
       next();
       return;

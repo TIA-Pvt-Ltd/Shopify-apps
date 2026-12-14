@@ -12,6 +12,9 @@ export default defineConfig({
     proxy: {
       "/api": "http://localhost:3000",
       "/health": "http://localhost:3000",
+      "/support": "http://localhost:3000",
+      "/privacy": "http://localhost:3000",
+      "/terms": "http://localhost:3000",
       "/blocked-page/": "http://localhost:3000",
       "/socket.io": { target: "http://localhost:3000", ws: true },
     },
