@@ -3,21 +3,14 @@ import { DEFAULT_BLOCKED_PAGE, type PlanId } from "@traffic-blocker/shared-types
 import { countriesInContinent, getCountry, type ContinentCode } from "@traffic-blocker/country-data";
 import { compileRuleset } from "../engines/compile.js";
 import type { CompiledCustomRule } from "../engines/rules.js";
-import { entitledPlan, normalizePlanId, PLANS, withinLimit } from "../engines/plans.js";
+import { normalizePlanId, PLANS, withinLimit } from "../engines/plans.js";
 import { paymentRequired } from "../lib/errors.js";
-import { ASNBlock, Billing, CountryBlock, CustomRule, EdgeIntegration, IPBlock, Shop, Whitelist } from "../models/index.js";
+import { ASNBlock, CountryBlock, CustomRule, EdgeIntegration, IPBlock, Shop, Whitelist } from "../models/index.js";
 import type { RulesetCache } from "./cache.js";
 
-export async function effectivePlan(shopId: string): Promise<PlanId> {
-  const [shop, billing] = await Promise.all([Shop.findById(shopId), Billing.findOne({ shopId })]);
-  if (!shop) return "FREE";
-  const plan = entitledPlan(billing);
-  if (plan !== "FREE") return plan;
-  if (shop.plan !== "FREE") {
-    shop.plan = "FREE";
-    await shop.save();
-  }
-  return "FREE";
+/** Billing is paused. Every shop is treated as Pro so rules are not capped. */
+export async function effectivePlan(_shopId: string): Promise<PlanId> {
+  return "PRO";
 }
 
 export async function assertCapacity(

@@ -320,14 +320,7 @@ export function CountriesPage({ notify }: { notify: (message: string) => void })
                               tone={blocked ? undefined : "critical"}
                               loading={toggling}
                               disabled={toggle.isPending}
-                              onClick={() => {
-                                // Keep the button clickable so Free-plan users still get a toast.
-                                if (!blocked && !canBlock) {
-                                  notify("Country blocking requires Starter or Pro. Open Billing to upgrade.");
-                                  return;
-                                }
-                                toggle.mutate(row);
-                              }}
+                              onClick={() => toggle.mutate(row)}
                             >
                               {blocked ? "Allow" : "Block"}
                             </Button>

@@ -32,7 +32,7 @@ import { mountNetworkRoutes } from "./routes/network.js";
 import { mountRuleRoutes } from "./routes/rules.js";
 import { mountAnalyticsRoutes } from "./routes/analytics.js";
 import { mountEdgeRoutes } from "./routes/edge.js";
-import { mountBillingCallback, mountShopRoutes } from "./routes/billing.js";
+import { mountShopRoutes } from "./routes/billing.js";
 import { renderHomePage, renderPrivacyPage, renderSupportPage, renderTermsPage } from "./public-site.js";
 
 const oauthStates = new Map<string, { shop: string; expires: number }>();
@@ -245,8 +245,6 @@ export function createApp(runtime: AppRuntime): express.Express {
     }
     sendData(res, { accepted: true, duplicate: false });
   }));
-
-  app.get("/api/v1/billing/callback", mountBillingCallback(runtime));
 
   const authed = express.Router();
   authed.use((req, _res, next) => {

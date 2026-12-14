@@ -211,20 +211,19 @@ export function renderSupportPage(): string {
     <h2>Getting started</h2>
     <ol>
       <li><strong>Install the app and open it from Shopify admin.</strong> The dashboard is embedded in your store admin.</li>
-      <li><strong>Choose a plan on the Billing page.</strong> Free is report-only. Starter is $28 per month and Pro is $79 per month. Both paid plans include a 7-day trial. The prices are the plans published in Shopify, and Shopify bills them on your store invoice.</li>
       <li><strong>Turn on the theme app embed.</strong> ${APP_NAME} needs its theme embed so the storefront can ask the app what to do with a visit. Without it, native protection does not run.</li>
-      <li><strong>Add the rules you need.</strong> Country, IP, ASN, bot, and custom rules each have a page in the app. Free can monitor traffic. Starter and Pro can block, up to the quotas shown on each rule page.</li>
-      <li><strong>Read a blocked visitor the page you chose.</strong> Starter uses the default restriction page. Pro can customize that page or redirect the visitor.</li>
+      <li><strong>Add the rules you need.</strong> Country, IP, ASN, bot, and custom rules each have a page in the app.</li>
+      <li><strong>Choose what a blocked visitor sees.</strong> The restriction page can be the default page, custom HTML, or a redirect.</li>
     </ol>
     <h2>Frequently asked questions</h2>
     <h3>Does the app stop a visitor before Shopify receives the request?</h3>
     <p>The standard Shopify embed runs after Shopify has already received the request. It can hide or replace the page for a blocked visitor, and it does not change Shopify’s own analytics. Pro includes an optional Cloudflare edge mode. Edge rules stay inactive until a live check shows that a matching request was rejected before it reached the store.</p>
     <h3>What can each plan do?</h3>
     <p>Free monitors traffic and keeps 7 days of history. It does not block. Starter blocks, with limits of 20 country rules, 30 IP rules, 50 ASN rules, and 25 custom rules, plus 30 days of history. Pro removes those quotas, adds advanced bot controls and the restriction-page builder, keeps 365 days of history, and can use edge protection.</p>
-    <h3>How do I upgrade, downgrade, or cancel?</h3>
-    <p>Open Billing in the app. Choosing Starter or Pro opens Shopify’s pricing page, where you approve the charge. To stop a paid plan, uninstall the app from Shopify admin under Settings, then Apps. Billing stops through Shopify. Charges already made are handled under Shopify’s billing rules.</p>
+    <h3>How do I stop using the app?</h3>
+    <p>Uninstall the app from Shopify admin under Settings, then Apps. If Shopify is charging a plan for this app, that charge stops through Shopify. Charges already made are handled under Shopify’s billing rules.</p>
     <h3>A rule did not block the visitor I expected.</h3>
-    <p>Confirm the theme embed is on, the rule is enabled, and your plan includes blocking. Country rules need GeoIP to be configured on the app server. A visit that arrived before you saved the rule is not rechecked. Edge protection applies only after its live check has succeeded.</p>
+    <p>Confirm the theme embed is on and the rule is enabled. Country rules need GeoIP to be configured on the app server. A visit that arrived before you saved the rule is not rechecked. Edge protection applies only after its live check has succeeded.</p>
     <h3>What happens to my data if I uninstall?</h3>
     <p>The app stops for your store immediately and its access token is removed. When Shopify later sends the shop deletion webhook, we permanently delete that store’s rules, events, settings, and billing record. Save anything you need before you uninstall. The <a href="/privacy">privacy policy</a> has the details.</p>
     <h3>Does the app make my store legally compliant?</h3>

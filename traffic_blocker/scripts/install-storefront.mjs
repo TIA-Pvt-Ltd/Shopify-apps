@@ -74,13 +74,22 @@ async function graphql(query, variables) {
     body: JSON.stringify({ query, variables }),
   });
   const body = await response.json();
-  if (!response.ok || body.errors?.length) {
-    const message = body.errors?.map((error) => error.message).join("; ") || `Shopify returned ${response.status}`;
+  if (!response.ok || body.errors) {
+    const message = graphqlErrorMessage(body.errors, response.status);
     const error = new Error(message);
     error.graphql = true;
     throw error;
   }
   return body.data;
+}
+
+function graphqlErrorMessage(errors, status) {
+  if (!errors) return `Shopify returned ${status}`;
+  if (typeof errors === "string") return errors;
+  if (Array.isArray(errors)) {
+    return errors.map((error) => (typeof error?.message === "string" ? error.message : JSON.stringify(error))).join("; ");
+  }
+  return JSON.stringify(errors);
 }
 
 function injectSnippet(current, nextSnippet) {
@@ -140,7 +149,7 @@ function pushWithCli(themeGid, body) {
   writeFileSync(resolve(workdir, "layout", "theme.liquid"), body, "utf8");
   const result = spawnSync(
     "shopify",
-    ["theme", "push", "--store", shop, "--theme", themeId, "--only", "layout/theme.liquid", "--path", workdir, "--allow-live"],
+    ["theme", "push", "--store", shop, "--theme", themeId, "--only", "layout/theme.liquid", "--nodelete", "--path", workdir, "--allow-live"],
     { encoding: "utf8", shell: true },
   );
   rmSync(workdir, { recursive: true, force: true });
@@ -160,7 +169,13 @@ async function resolveToken() {
 
   const installed = await loadInstalledToken();
   if (installed?.token && hasThemeScopes(installed.scope)) {
-    return { token: installed.token, source: "MongoDB install token", scope: installed.scope };
+    try {
+      await probeAdminToken(installed.token);
+      return { token: installed.token, source: "MongoDB install token", scope: installed.scope };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`Installed shop token was rejected (${message}). Trying a fresh app token.`);
+    }
   }
 
   const clientCreds = await requestClientCredentials();
@@ -173,6 +188,18 @@ async function resolveToken() {
   }
   printGrantHelp();
   process.exit(1);
+}
+
+async function probeAdminToken(accessToken) {
+  const response = await fetch(`https://${shop}/admin/api/${version}/graphql.json`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-shopify-access-token": accessToken },
+    body: JSON.stringify({ query: "query { shop { name } }" }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body.errors) {
+    throw new Error(graphqlErrorMessage(body.errors, response.status));
+  }
 }
 
 async function requestClientCredentials() {

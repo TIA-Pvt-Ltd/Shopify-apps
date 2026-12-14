@@ -35,7 +35,3 @@ export function useShopPlan() {
     }),
   });
 }
-
-export function upgradeMessage(feature: string): string {
-  return `${feature} requires a paid plan. Open Billing to upgrade to Starter or Pro.`;
-}

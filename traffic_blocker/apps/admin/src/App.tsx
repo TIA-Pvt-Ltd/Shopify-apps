@@ -11,7 +11,6 @@ import { AnalyticsPage } from "./pages/Overview";
 import { RulesPage } from "./pages/Rules";
 import { EventsPage } from "./pages/Events";
 import { BlockedPageEditor } from "./pages/BlockedPage";
-import { BillingPage } from "./pages/Billing";
 import { SettingsPage } from "./pages/Settings";
 
 export function App() {
@@ -54,7 +53,6 @@ export function App() {
           <Route path="/rules" element={<RulesPage notify={setToast} />} />
           <Route path="/events" element={<EventsPage />} />
           <Route path="/blocked-page" element={<BlockedPageEditor notify={setToast} />} />
-          <Route path="/billing" element={<BillingPage notify={setToast} />} />
           <Route path="/settings" element={<SettingsPage notify={setToast} />} />
           <Route path="*" element={<Navigate to={"/" + search} replace />} />
         </Routes>
