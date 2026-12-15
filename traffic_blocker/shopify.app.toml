@@ -3,14 +3,13 @@
 # Admin API version 2026-10 is the latest stable version as of November 2026.
 
 name = "Traffic Blocker"
-handle = "bot-blocker-5"
+handle = "bot-blocker"
 client_id = "bf2b0a9617ab53f9a3977aca196d1bc1"
 application_url = "https://localhost:3000"
 embedded = true
 
 [build]
 automatically_update_urls_on_dev = true
-include_config_on_deploy = true
 
 [access_scopes]
 scopes = "read_themes,write_themes"

@@ -99,26 +99,39 @@ function injectSnippet(current, nextSnippet) {
   return current.replace("</body>", `${nextSnippet}\n</body>`);
 }
 
-const themes = await graphql(`query { themes(first: 20) { nodes { id name role } } }`);
-const theme = themes.themes.nodes.find((node) => node.role === "MAIN") ?? themes.themes.nodes[0];
-if (!theme) throw new Error("No theme found");
-console.log(`Theme: ${theme.name} ${theme.role}`);
-
-const fileData = await graphql(
-  `query ($id: ID!) {
-    theme(id: $id) {
-      files(filenames: ["layout/theme.liquid"]) {
-        nodes { filename body { ... on OnlineStoreThemeFileBodyText { content } } }
-      }
-    }
-  }`,
-  { id: theme.id },
-);
-const file = fileData.theme.files.nodes[0];
-const current = file?.body?.content ?? "";
-const next = injectSnippet(current, snippet);
-
 try {
+  await installWithAdminApi();
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!shouldUseCli(message)) throw error;
+  console.warn(`Admin API cannot update the theme (${message}). Falling back to Shopify CLI...`);
+  installWithCli();
+  console.log(`Storefront script installed via Shopify CLI on ${shop}`);
+}
+console.log(`Embed origin: ${origin}/storefront/embed.js`);
+
+function shouldUseCli(message) {
+  return /IP restrictions|exemption|themeFilesUpsert|write_themes and an exemption/i.test(message);
+}
+
+async function installWithAdminApi() {
+  const themes = await graphql(`query { themes(first: 20) { nodes { id name role } } }`);
+  const theme = themes.themes.nodes.find((node) => node.role === "MAIN") ?? themes.themes.nodes[0];
+  if (!theme) throw new Error("No theme found");
+  console.log(`Theme: ${theme.name} ${theme.role}`);
+
+  const fileData = await graphql(
+    `query ($id: ID!) {
+      theme(id: $id) {
+        files(filenames: ["layout/theme.liquid"]) {
+          nodes { filename body { ... on OnlineStoreThemeFileBodyText { content } } }
+        }
+      }
+    }`,
+    { id: theme.id },
+  );
+  const file = fileData.theme.files.nodes[0];
+  const next = injectSnippet(file?.body?.content ?? "", snippet);
   const saved = await graphql(
     `mutation ($themeId: ID!, $files: [OnlineStoreThemeFilesUpsertFileInput!]!) {
       themeFilesUpsert(themeId: $themeId, files: $files) {
@@ -132,34 +145,44 @@ try {
   if (errors.length) throw new Error(errors.map((error) => error.message).join("; "));
   const written = saved.themeFilesUpsert.upsertedThemeFiles?.map((entry) => entry.filename).join(", ") || "layout/theme.liquid";
   console.log(`Storefront script installed via Admin API on ${shop} (${written})`);
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  if (!/exemption|themeFilesUpsert|write_themes and an exemption/i.test(message)) throw error;
-  console.warn("Admin API cannot write theme files (Shopify exemption required). Falling back to Shopify CLI...");
-  pushWithCli(theme.id, next);
-  console.log(`Storefront script installed via Shopify CLI on ${shop}`);
 }
-console.log(`Embed origin: ${origin}/storefront/embed.js`);
 
-function pushWithCli(themeGid, body) {
-  const themeId = String(themeGid).replace(/\D/g, "");
-  if (!themeId) throw new Error(`Could not parse theme id from ${themeGid}`);
-  const workdir = resolve(tmpdir(), `tb-theme-${themeId}-${Date.now()}`);
-  mkdirSync(resolve(workdir, "layout"), { recursive: true });
-  writeFileSync(resolve(workdir, "layout", "theme.liquid"), body, "utf8");
-  const result = spawnSync(
-    "shopify",
-    ["theme", "push", "--store", shop, "--theme", themeId, "--only", "layout/theme.liquid", "--nodelete", "--path", workdir, "--allow-live"],
-    { encoding: "utf8", shell: true },
-  );
-  rmSync(workdir, { recursive: true, force: true });
-  if (result.status !== 0) {
-    console.error(result.stdout || "");
-    console.error(result.stderr || "");
-    throw new Error(`shopify theme push failed with code ${result.status ?? "unknown"}`);
+function installWithCli() {
+  const workdir = resolve(tmpdir(), `tb-theme-cli-${Date.now()}`);
+  mkdirSync(workdir, { recursive: true });
+  try {
+    runShopify([
+      "theme", "pull",
+      "--store", shop,
+      "--live",
+      "--only", "layout/theme.liquid",
+      "--path", workdir,
+      "--force",
+    ], "pull");
+    const liquidPath = resolve(workdir, "layout", "theme.liquid");
+    const current = readFileSync(liquidPath, "utf8");
+    writeFileSync(liquidPath, injectSnippet(current, snippet), "utf8");
+    runShopify([
+      "theme", "push",
+      "--store", shop,
+      "--live",
+      "--only", "layout/theme.liquid",
+      "--nodelete",
+      "--path", workdir,
+      "--allow-live",
+    ], "push");
+  } finally {
+    rmSync(workdir, { recursive: true, force: true });
   }
+}
+
+function runShopify(args, action) {
+  const result = spawnSync("shopify", args, { encoding: "utf8", shell: true });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
+  if (result.status !== 0) {
+    throw new Error(`shopify theme ${action} failed with code ${result.status ?? "unknown"}`);
+  }
 }
 
 async function resolveToken() {
