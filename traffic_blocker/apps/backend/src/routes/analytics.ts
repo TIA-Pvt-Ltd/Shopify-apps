@@ -97,6 +97,9 @@ export function mountAnalyticsRoutes(router: Router, runtime: AppRuntime): void 
     const shop = shopOf(req);
     const { page, pageSize } = parsePage(req.query as { page?: unknown; pageSize?: unknown });
     const filter: Record<string, unknown> = { shopId: shop._id };
+    const view = typeof req.query.view === "string" ? req.query.view : "all";
+    if (view === "active") filter.action = { $in: ["allow", "monitor"] };
+    else if (view === "blocked") filter.action = { $in: ["block", "rate_limit"] };
     if (typeof req.query.country === "string" && req.query.country) filter.countryCode = req.query.country.toUpperCase();
     if (typeof req.query.reason === "string" && req.query.reason) filter.reason = req.query.reason;
     const [items, total] = await Promise.all([

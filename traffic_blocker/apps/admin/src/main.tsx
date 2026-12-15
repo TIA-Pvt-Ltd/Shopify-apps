@@ -15,7 +15,7 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AppProvider i18n={en} linkComponent={RouterLink}>
+    <AppProvider i18n={en} linkComponent={RouterLink as React.ComponentProps<typeof AppProvider>["linkComponent"]}>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <App />

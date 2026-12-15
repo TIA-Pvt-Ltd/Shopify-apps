@@ -44,15 +44,15 @@ export function useSaveBar(options: {
     saveBar: (
       <>
         <ui-save-bar id={id} discardConfirmation="">
-          <button
+          <SaveBarButton
             type="button"
             variant="primary"
             disabled={!dirty || saving}
-            {...(saving ? { loading: "" } : {})}
+            loading={saving ? "" : undefined}
             onClick={() => onSaveRef.current()}
           >
             Save
-          </button>
+          </SaveBarButton>
           <button type="button" disabled={saving} onClick={() => onDiscardRef.current()}>
             Discard
           </button>
@@ -77,6 +77,14 @@ export function useSaveBar(options: {
       </>
     ),
   };
+}
+
+function SaveBarButton(
+  props: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary"; loading?: string },
+) {
+  const { loading, ...rest } = props;
+  const buttonProps = loading === undefined ? rest : { ...rest, loading };
+  return <button {...(buttonProps as React.ButtonHTMLAttributes<HTMLButtonElement>)} />;
 }
 
 declare global {

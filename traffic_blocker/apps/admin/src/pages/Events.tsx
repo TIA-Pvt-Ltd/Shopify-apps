@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Badge,
+  type BadgeProps,
   Banner,
   BlockStack,
   Box,
@@ -16,6 +17,7 @@ import {
   TextField,
   Tooltip,
 } from "@shopify/polaris";
+import { io, type Socket } from "socket.io-client";
 import { api, withQuery } from "../api";
 
 interface EventRow {
@@ -46,49 +48,72 @@ const REASONS: Record<string, string> = {
   bot_detected: "Bot",
   malicious_bot: "Malicious bot",
   rate_limited: "Rate limited",
+  default_allow: "Allowed",
+  allowlist: "Allowlist",
+  challenge_passed: "Challenge passed",
+  engine_error_fail_open: "Fail open",
 };
 
-type View = "all" | "blocked" | "rate_limit";
+type View = "all" | "active" | "blocked";
 
 const VIEWS: Array<{ id: View; content: string }> = [
   { id: "all", content: "All" },
+  { id: "active", content: "Active" },
   { id: "blocked", content: "Blocked" },
-  { id: "rate_limit", content: "Rate limited" },
 ];
 
 export function EventsPage() {
+  const queryClient = useQueryClient();
   const [country, setCountry] = useState("");
   const [page, setPage] = useState(1);
   const [selectedView, setSelectedView] = useState(0);
   const view = VIEWS[selectedView]?.id ?? "all";
 
   const query = useQuery({
-    queryKey: ["events", country, page],
-    queryFn: () => api<EventRow[]>(withQuery("/api/v1/events", { country, page, pageSize: PAGE_SIZE })),
+    queryKey: ["events", view, country, page],
+    queryFn: () => api<EventRow[]>(withQuery("/api/v1/events", { view, country, page, pageSize: PAGE_SIZE })),
     placeholderData: keepPreviousData,
+    refetchInterval: 8_000,
   });
 
-  const rows = useMemo(() => {
-    const data = query.data ?? [];
-    if (view === "all") return data;
-    if (view === "rate_limit") return data.filter((row) => row.action === "rate_limit");
-    return data.filter((row) => row.action !== "rate_limit");
-  }, [query.data, view]);
+  useEffect(() => {
+    let active = true;
+    let socket: Socket | undefined;
+    void (async () => {
+      const shopify = (window as Window & { shopify?: { idToken?: () => Promise<string> } }).shopify;
+      if (!shopify?.idToken) return;
+      const token = await shopify.idToken();
+      if (!active) return;
+      socket = io({ auth: { token } });
+      socket.on("traffic", () => {
+        void queryClient.invalidateQueries({ queryKey: ["events"] });
+      });
+    })();
+    return () => {
+      active = false;
+      socket?.close();
+    };
+  }, [queryClient]);
 
-  const resourceName = { singular: "blocked visitor", plural: "blocked visitors" };
-  const emptyHeading = country
-    ? `No denied visitors from ${country}`
-    : view === "rate_limit"
-      ? "No rate-limited visitors"
+  const rows = query.data ?? [];
+  const resourceName =
+    view === "active"
+      ? { singular: "active visitor", plural: "active visitors" }
       : view === "blocked"
-        ? "No blocked visitors"
-        : "No denied visitors";
+        ? { singular: "blocked visitor", plural: "blocked visitors" }
+        : { singular: "visitor", plural: "visitors" };
+  const visitorKind = view === "active" ? "active visitors" : view === "blocked" ? "blocked visitors" : "visitors";
+  const emptyHeading = country ? `No ${visitorKind} from ${country}` : view === "all" ? "No visitors yet" : `No ${visitorKind}`;
 
   return (
-    <Page title="Blocked visitors" subtitle="Denied requests are listed here and are excluded from clean sessions." fullWidth>
+    <Page
+      title="Live visitors"
+      subtitle="Active visitors were allowed into the store. Blocked visitors were denied and are excluded from clean sessions."
+      fullWidth
+    >
       <BlockStack gap="400">
         {query.isError ? (
-          <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "Blocked visitors could not be loaded"} />
+          <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "Visitors could not be loaded"} />
         ) : null}
 
         <Card padding="0">
@@ -152,13 +177,17 @@ export function EventsPage() {
               <EmptyState heading={emptyHeading} image="">
                 <p>
                   {country
-                    ? "Try another country code, or clear the filter to see every denied request."
-                    : "Blocked and rate-limited requests will appear here as traffic is denied."}
+                    ? "Try another country code, or clear the filter."
+                    : view === "active"
+                      ? "Allowed visitors show up here as they reach the store."
+                      : view === "blocked"
+                        ? "Denied requests show up here as traffic is blocked."
+                        : "Active and blocked visitors show up here as storefront traffic arrives."}
                 </p>
               </EmptyState>
             </Box>
           ) : (
-            <div className={query.isFetching ? "tb-chart-fade is-fetching" : undefined}>
+            <div className={query.isPlaceholderData && query.isFetching ? "tb-chart-fade is-fetching" : undefined}>
               <IndexTable
                 resourceName={resourceName}
                 itemCount={rows.length}
@@ -167,6 +196,7 @@ export function EventsPage() {
                 headings={[
                   { title: "When" },
                   { title: "Visitor" },
+                  { title: "Status" },
                   { title: "Reason" },
                   { title: "Page" },
                   { title: "Enforcement" },
@@ -217,7 +247,10 @@ export function EventsPage() {
                         </InlineStack>
                       </IndexTable.Cell>
                       <IndexTable.Cell>
-                        <Badge tone={row.action === "rate_limit" ? "warning" : "critical"}>{reasonLabel(row.reason)}</Badge>
+                        <Badge tone={statusTone(row.action)}>{statusLabel(row.action)}</Badge>
+                      </IndexTable.Cell>
+                      <IndexTable.Cell>
+                        <Badge tone={statusTone(row.action)}>{reasonLabel(row.reason)}</Badge>
                       </IndexTable.Cell>
                       <IndexTable.Cell>
                         <BlockStack gap="050">
@@ -244,6 +277,18 @@ export function EventsPage() {
       </BlockStack>
     </Page>
   );
+}
+
+function statusLabel(action: string): string {
+  if (action === "allow" || action === "monitor") return "Active";
+  if (action === "challenge") return "Challenge";
+  return "Blocked";
+}
+
+function statusTone(action: string): BadgeProps["tone"] {
+  if (action === "allow" || action === "monitor") return "success";
+  if (action === "challenge" || action === "rate_limit") return "warning";
+  return "critical";
 }
 
 function reasonLabel(reason: string): string {

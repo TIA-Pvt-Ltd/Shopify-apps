@@ -162,6 +162,7 @@ const blockEventSchema = new Schema(
 );
 blockEventSchema.index({ shopId: 1, requestId: 1 }, { unique: true });
 blockEventSchema.index({ shopId: 1, occurredAt: -1 });
+blockEventSchema.index({ shopId: 1, action: 1, occurredAt: -1 });
 blockEventSchema.index({ shopId: 1, countryCode: 1, occurredAt: -1 });
 blockEventSchema.index({ occurredAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 400 });
 

@@ -132,7 +132,7 @@ export function mountNetworkRoutes(router: Router, runtime: AppRuntime): void {
     const shop = shopOf(req);
     const rules = await ASNBlock.find({ shopId: shop._id }).sort({ asn: 1 });
     const observed = await BlockEvent.aggregate<{ _id: number; count: number; org?: string }>([
-      { $match: { shopId: shop._id, asn: { $type: "number" } } },
+      { $match: { shopId: shop._id, asn: { $type: "number" }, action: { $in: ["block", "rate_limit"] } } },
       { $group: { _id: "$asn", count: { $sum: 1 }, org: { $first: "$asnOrg" } } },
       { $sort: { count: -1 } },
       { $limit: 50 },

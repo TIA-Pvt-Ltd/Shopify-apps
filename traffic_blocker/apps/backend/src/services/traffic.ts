@@ -42,39 +42,37 @@ export async function persistTraffic(record: TrafficRecord, redis: Redis | null 
       await existing.save();
     }
   }
-  if (blocked) {
-    await BlockEvent.updateOne(
-      { shopId: record.shopId, requestId: record.requestId },
-      {
-        $setOnInsert: {
-          shopId: record.shopId,
-          requestId: record.requestId,
-          action: record.action,
-          reason: record.reason,
-          layer: record.layer,
-          ruleId: record.ruleId,
-          classification: record.classification,
-          countryCode: record.countryCode ?? undefined,
-          asn: record.asn ?? undefined,
-          asnOrg: record.asnOrg ?? undefined,
-          ipHash: record.ipHash,
-          ipEncrypted: record.ipEncrypted,
-          browser: record.browser,
-          device: record.device,
-          os: record.os,
-          path: record.path,
-          referrer: record.referrer,
-          source: record.source,
-          enforcementMode: record.enforcementMode,
-          preStorefront: false,
-          occurredAt: new Date(record.occurredAt),
-        },
+  await BlockEvent.updateOne(
+    { shopId: record.shopId, requestId: record.requestId },
+    {
+      $setOnInsert: {
+        shopId: record.shopId,
+        requestId: record.requestId,
+        action: record.action,
+        reason: record.reason,
+        layer: record.layer,
+        ruleId: record.ruleId,
+        classification: record.classification,
+        countryCode: record.countryCode ?? undefined,
+        asn: record.asn ?? undefined,
+        asnOrg: record.asnOrg ?? undefined,
+        ipHash: record.ipHash,
+        ipEncrypted: record.ipEncrypted,
+        browser: record.browser,
+        device: record.device,
+        os: record.os,
+        path: record.path,
+        referrer: record.referrer,
+        source: record.source,
+        enforcementMode: record.enforcementMode,
+        preStorefront: false,
+        occurredAt: new Date(record.occurredAt),
       },
-      { upsert: true },
-    );
-    if (redis && record.countryCode) {
-      await redis.pfadd(`tb:hll:blocked:${record.shopId}:${date}`, record.ipHash);
-    }
+    },
+    { upsert: true },
+  );
+  if (blocked && redis && record.countryCode) {
+    await redis.pfadd(`tb:hll:blocked:${record.shopId}:${date}`, record.ipHash);
   }
   if (bots || record.classification === "suspicious") {
     await BotDetection.create({
