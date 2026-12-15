@@ -3,9 +3,9 @@
 # Admin API version 2026-10 is the latest stable version as of November 2026.
 
 name = "Traffic Blocker"
-handle = "bot-blocker"
-client_id = "bf2b0a9617ab53f9a3977aca196d1bc1"
-application_url = "https://localhost:3000"
+handle = "botfiltr"
+client_id = "c66bdc7c104f735728fd512955936a69"
+application_url = "https://configured-passenger-responding-long.trycloudflare.com"
 embedded = true
 
 [build]
@@ -13,10 +13,12 @@ automatically_update_urls_on_dev = true
 
 [access_scopes]
 scopes = "read_themes,write_themes"
+optional_scopes = [ ]
+use_legacy_install_flow = false
 
 [auth]
 redirect_urls = [
-  "https://localhost:3000/api/auth/callback"
+  "https://configured-passenger-responding-long.trycloudflare.com/api/auth/callback"
 ]
 
 [webhooks]
@@ -29,3 +31,6 @@ api_version = "2026-10"
   [[webhooks.subscriptions]]
   compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
   uri = "/api/webhooks/shopify"
+
+[network_access]
+allowed_sources = [ ]
