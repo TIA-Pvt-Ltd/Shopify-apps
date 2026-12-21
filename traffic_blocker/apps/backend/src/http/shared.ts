@@ -6,12 +6,14 @@ import { DEFAULT_BLOCKED_PAGE, NATIVE_PROTECTION_SUMMARY, SIMULATED_EDGE_SUMMARY
 import type { AppConfig } from "../config.js";
 import { HttpError, unauthorized } from "../lib/errors.js";
 import { encryptSecret, randomId } from "../lib/crypto.js";
+import { ensureOfflineAccessToken, persistOfflineToken } from "../shopify/tokens.js";
+import type { OfflineAccessToken } from "../shopify/admin.js";
 import { extractClientIp } from "../lib/ip.js";
 import { emptyRuleset, type CompiledRuleset } from "../engines/rules.js";
 import { activeRuleCount } from "../engines/compile.js";
 import { logger } from "../logger.js";
 import { sanitizeShopDomain, verifySessionToken } from "../shopify/auth.js";
-import { activateWebPixel, exchangeSessionToken, registerWebhooks } from "../shopify/admin.js";
+import { activateWebPixel, exchangeSessionToken, registerWebhooks, syncShopMetafields } from "../shopify/admin.js";
 import { defaultDns, type FirewallDeps, type ShopRuntime, type TrafficRecord } from "../services/firewall.js";
 import { recordLater } from "../services/traffic.js";
 import { blockedPageForPlan, normalizePlanId, PLANS } from "../engines/plans.js";
@@ -48,6 +50,30 @@ export function clientIp(req: Request, config: AppConfig): string {
 }
 
 const sessionExchangeAttempt = new Map<string, number>();
+const metafieldSyncAttempt = new Map<string, number>();
+
+export async function syncInstalledShopMetafields(
+  shop: ShopDoc,
+  accessToken: string,
+  config: AppConfig,
+  force = false,
+): Promise<void> {
+  const last = metafieldSyncAttempt.get(shop.shopDomain) ?? 0;
+  if (!force && Date.now() - last < 5 * 60_000) return;
+  metafieldSyncAttempt.set(shop.shopDomain, Date.now());
+  try {
+    const shopId = await syncShopMetafields(shop.shopDomain, accessToken, {
+      shopId: shop.shopifyShopId,
+      enforcementMode: shop.settings?.enforcementMode,
+    }, config);
+    if (shopId && shop.shopifyShopId !== shopId) {
+      shop.shopifyShopId = shopId;
+      await shop.save();
+    }
+  } catch (error) {
+    logger.warn({ err: error, shop: shop.shopDomain }, "shop metafield sync failed");
+  }
+}
 
 export async function authenticate(req: Request, config: AppConfig): Promise<ShopDoc> {
   const header = req.header("authorization") ?? "";
@@ -61,7 +87,16 @@ export async function authenticate(req: Request, config: AppConfig): Promise<Sho
       throw unauthorized("Invalid session token");
     }
     const shop = await Shop.findOne({ shopDomain: claims.shop });
-    if (shop?.installed && shop.accessTokenEncrypted) return shop as ShopDoc;
+    if (shop?.installed) {
+      try {
+        const accessToken = await ensureOfflineAccessToken(shop as ShopDoc, config, token);
+        void syncInstalledShopMetafields(shop as ShopDoc, accessToken, config);
+      } catch (error) {
+        logger.warn({ err: error, shop: claims.shop }, "could not refresh the shop offline token");
+        if (!shop.accessTokenEncrypted) return provisionFromSession(claims.shop, token, config);
+      }
+      return shop as ShopDoc;
+    }
     return provisionFromSession(claims.shop, token, config);
   }
   if (!config.allowDevAuth) throw unauthorized();
@@ -76,9 +111,10 @@ async function provisionFromSession(domain: string, sessionToken: string, config
   sessionExchangeAttempt.set(domain, Date.now());
   try {
     const exchanged = await exchangeSessionToken(domain, sessionToken, config);
-    const shop = await installShop(domain, exchanged.access_token, exchanged.scope, config);
+    const shop = await installShop(domain, exchanged, config);
     await registerWebhooks(domain, exchanged.access_token, config).catch((error) => logger.warn({ err: error, shop: domain }, "webhook registration failed"));
     await activateWebPixel(domain, exchanged.access_token, config).catch((error) => logger.warn({ err: error, shop: domain }, "web pixel activation failed"));
+    await syncInstalledShopMetafields(shop as ShopDoc, exchanged.access_token, config, true);
     return shop as ShopDoc;
   } catch (error) {
     logger.warn({ err: error, shop: domain }, "session token exchange failed; dashboard will open without an offline token");
@@ -110,11 +146,10 @@ export async function ensureDevShop(domain: string): Promise<ShopDoc> {
   return shop as ShopDoc;
 }
 
-export async function installShop(domain: string, token: string, scopes: string, config: AppConfig) {
-  const encrypted = encryptSecret(token, config.encryptionKey);
+export async function installShop(domain: string, token: OfflineAccessToken, config: AppConfig) {
   let shop = await Shop.findOne({ shopDomain: domain });
   if (!shop) {
-    shop = await Shop.create({ shopDomain: domain, accessTokenEncrypted: encrypted, scopes, ipSalt: randomId(16), installed: true });
+    shop = await Shop.create({ shopDomain: domain, scopes: token.scope, ipSalt: randomId(16), installed: true });
     await Billing.create({
       shopId: shop._id,
       status: "inactive",
@@ -122,12 +157,10 @@ export async function installShop(domain: string, token: string, scopes: string,
       test: false,
     });
   } else {
-    shop.accessTokenEncrypted = encrypted;
-    shop.scopes = scopes;
     shop.installed = true;
     shop.set("uninstalledAt", undefined);
-    await shop.save();
   }
+  await persistOfflineToken(shop as ShopDoc, token, config);
   return shop;
 }
 

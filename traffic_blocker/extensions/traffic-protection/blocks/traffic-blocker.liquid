@@ -23,7 +23,7 @@
   <script
     src="{{ 'traffic-blocker.js' | asset_url }}"
     data-shop="{{ shop.permanent_domain }}"
-    data-endpoint="{{ app.metafields.traffic_blocker.endpoint.value | default: block.settings.endpoint }}"
+    data-endpoint="{{ app.metafields.app.endpoint.value | default: app.metafields.traffic_blocker.endpoint.value | default: block.settings.endpoint }}"
     defer
   ></script>
 {% endif %}

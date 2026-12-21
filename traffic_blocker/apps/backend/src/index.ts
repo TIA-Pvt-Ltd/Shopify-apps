@@ -16,6 +16,7 @@ import { RedisRateLimitStore } from "./services/redis-rate-limit.js";
 import { createQueues, enqueueTraffic, publishQueueMetrics } from "./queues.js";
 import { verifySessionToken } from "./shopify/auth.js";
 import { Shop } from "./models/index.js";
+import { migrateLegacyOfflineTokens } from "./shopify/tokens.js";
 
 loadLocalEnv();
 const config = getConfig();
@@ -31,6 +32,7 @@ function resolveDataPath(configured: string, bundled: string): string {
 
 async function main(): Promise<void> {
   await connectMongo(config.mongoUri);
+  await migrateLegacyOfflineTokens(config);
   const redis = createRedis(config.redisUrl);
   let redisStarting = true;
   redis.on("error", (error) => {

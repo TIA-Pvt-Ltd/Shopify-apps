@@ -6,7 +6,8 @@ import { sendData } from "../lib/http.js";
 import { logger } from "../logger.js";
 import { effectivePlan, saveShopPlan } from "../services/plans.js";
 import { loadBillingPage } from "../services/shopify-billing.js";
-import { asyncRoute, publicSettings, protectionStatus, refresh, shopOf, type AppRuntime } from "../http/shared.js";
+import { ensureOfflineAccessToken } from "../shopify/tokens.js";
+import { asyncRoute, publicSettings, protectionStatus, refresh, shopOf, syncInstalledShopMetafields, type AppRuntime } from "../http/shared.js";
 
 export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
   router.get("/billing", asyncRoute(async (req, res) => {
@@ -71,6 +72,12 @@ export function mountShopRoutes(router: Router, runtime: AppRuntime): void {
     shop.markModified("settings");
     await shop.save();
     await refresh(runtime, String(shop._id));
+    try {
+      const accessToken = await ensureOfflineAccessToken(shop, runtime.config);
+      await syncInstalledShopMetafields(shop, accessToken, runtime.config, true);
+    } catch (error) {
+      logger.warn({ err: error, shop: shop.shopDomain }, "shop metafield sync failed");
+    }
     sendData(res, publicSettings(shop));
   }));
 }

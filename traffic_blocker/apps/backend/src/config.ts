@@ -79,7 +79,7 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     shopifyApiKey: env.SHOPIFY_API_KEY ?? "dev-api-key",
     shopifyApiSecret: env.SHOPIFY_API_SECRET ?? "dev-api-secret",
     shopifyApiVersion: env.SHOPIFY_API_VERSION ?? "2026-10",
-    shopifyScopes: (env.SHOPIFY_SCOPES ?? "read_themes,write_themes").split(",").map((scope) => scope.trim()).filter(Boolean),
+    shopifyScopes: (env.SHOPIFY_SCOPES ?? "read_online_store_navigation,read_orders,read_products,read_themes,write_app_proxy,write_files,write_online_store_navigation,write_returns").split(",").map((scope) => scope.trim()).filter(Boolean),
     shopifyBillingTest: env.SHOPIFY_BILLING_TEST === "true",
     shopifyAppHandle: unquote(env.SHOPIFY_APP_HANDLE) || "bot-blocker-5",
     shopifyAppGid: shopifyAppGid(env.SHOPIFY_APP_GID),

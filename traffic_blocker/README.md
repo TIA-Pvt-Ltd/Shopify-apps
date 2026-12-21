@@ -53,7 +53,7 @@ Native mode needs a public HTTPS origin so the store can call your local API. Us
 node scripts/install-storefront.mjs your-shop.myshopify.com https://your-tunnel.trycloudflare.com
 ```
 
-That upserts the **live** theme with `/storefront/embed.js` from the tunnel origin. Re-run it whenever the quick-tunnel hostname changes.
+That updates the **live** theme through the Shopify CLI with `/storefront/embed.js` from the tunnel origin. Re-run it whenever the quick-tunnel hostname changes. The Admin API `themeFilesUpsert` mutation is not used, because Shopify blocks it unless the app has a protected theme-file exemption.
 
 Hard-refresh the storefront and confirm in DevTools Network: `embed.js` then `POST /api/v1/firewall/decide`.
 
@@ -93,3 +93,6 @@ Unit tests cover CIDR matching, rule precedence, crawler DNS verification, analy
 Put the API behind Nginx or another proxy you list in `TRUSTED_PROXY_CIDRS`. Download GeoLite2 City and ASN databases and set `GEOIP_CITY_DB` and `GEOIP_ASN_DB`. Without them, country rules do not match and the dashboard says GeoIP is not configured.
 
 VPN, proxy, and Tor signals come from optional CIDR files. An empty file means that signal is off. Hosting ASNs are a signal, not an automatic block. VPN use alone defaults to monitor.
+
+-> npm run build -w @traffic-blocker/admin
+-> shopify app deploy --allow-updates --message "Show all, active, and blocked visitors on the live visitors page"

@@ -5,32 +5,51 @@
 name = "Traffic Blocker"
 handle = "botfiltr"
 client_id = "c66bdc7c104f735728fd512955936a69"
-application_url = "https://configured-passenger-responding-long.trycloudflare.com"
+application_url = "https://fold-morgan-unnecessary-proxy.trycloudflare.com"
 embedded = true
 
 [build]
 automatically_update_urls_on_dev = true
 
 [access_scopes]
-scopes = "read_themes,write_themes"
+scopes = "read_online_store_navigation,read_orders,read_products,read_themes,write_app_proxy,write_files,write_online_store_navigation,write_returns"
 optional_scopes = [ ]
 use_legacy_install_flow = false
 
 [auth]
 redirect_urls = [
-  "https://configured-passenger-responding-long.trycloudflare.com/api/auth/callback"
+  "https://fold-morgan-unnecessary-proxy.trycloudflare.com/api/auth/callback"
 ]
 
 [webhooks]
 api_version = "2026-10"
 
   [[webhooks.subscriptions]]
-  topics = ["app/uninstalled", "app_subscriptions/update"]
+  topics = ["app/uninstalled", "app/scopes_update", "app_subscriptions/update"]
   uri = "/api/webhooks/shopify"
 
   [[webhooks.subscriptions]]
   compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
   uri = "/api/webhooks/shopify"
+
+[app_proxy]
+url = "/apps/proxy"
+prefix = "apps"
+subpath = "traffic-blocker"
+
+[shop.metafields.app.endpoint]
+name = "Traffic Blocker API origin"
+description = "Public origin of this app. The theme app embed calls it so the visitor IP is preserved."
+type = "single_line_text_field"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[shop.metafields.app.storefront_visibility]
+name = "Storefront protection visibility"
+description = "Whether native storefront protection is active for this shop. Managed by the app Settings page."
+type = "json"
+access.admin = "merchant_read"
+access.storefront = "public_read"
 
 [network_access]
 allowed_sources = [ ]

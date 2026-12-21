@@ -20,6 +20,7 @@ import {
 } from "../models/index.js";
 import type { RulesetCache } from "../services/cache.js";
 import { saveShopPlan } from "../services/plans.js";
+import { clearOfflineTokens } from "./tokens.js";
 
 export async function handleWebhook(
   shopDomain: string,
@@ -31,7 +32,7 @@ export async function handleWebhook(
   if (topic === "app/uninstalled" && shop) {
     shop.installed = false;
     shop.uninstalledAt = new Date();
-    shop.accessTokenEncrypted = "";
+    clearOfflineTokens(shop as ShopDoc);
     await shop.save();
     await AuditLog.create({ shopId: shop._id, action: "uninstalled", resource: "shop" });
   }
@@ -53,6 +54,15 @@ export async function handleWebhook(
   }
   if (topic === "shop/redact") await deleteShopData(shopDomain);
   if (topic === "app_subscriptions/update" && shop) await applySubscriptionUpdate(shop as ShopDoc, payload, cache);
+  if (topic === "app/scopes_update" && shop) await applyScopesUpdate(shop as ShopDoc, payload);
+}
+
+async function applyScopesUpdate(shop: ShopDoc, payload: Record<string, unknown>): Promise<void> {
+  const current = Array.isArray(payload.current) ? payload.current.filter((scope) => typeof scope === "string") : [];
+  if (current.length === 0) return;
+  shop.scopes = current.join(",");
+  await shop.save();
+  logger.info({ shop: shop.shopDomain, scopes: shop.scopes }, "app scopes updated");
 }
 
 async function applySubscriptionUpdate(

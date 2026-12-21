@@ -9,8 +9,8 @@ import {
 } from "../engines/plans.js";
 import { readActiveSubscription, type ActiveSubscriptionNode, type BillingSubscription } from "../engines/partner-subscription.js";
 import type { AppConfig } from "../config.js";
-import { decryptSecret, encryptSecret } from "../lib/crypto.js";
-import { SHOP_ID_QUERY, exchangeSessionToken, requestClientCredentials, shopifyGraphql } from "../shopify/admin.js";
+import { SHOP_ID_QUERY, requestClientCredentials, shopifyGraphql } from "../shopify/admin.js";
+import { ensureOfflineAccessToken } from "../shopify/tokens.js";
 import { Billing, type ShopDoc } from "../models/index.js";
 
 const ACTIVE_SUBSCRIPTION_QUERY = `
@@ -79,37 +79,26 @@ function adminTokenRejected(error: unknown): boolean {
 }
 
 /**
- * The token saved at install is often non-expiring, and the Admin API rejects those with 403.
- * A client-credentials token works for this app's dev store. The session exchange is the merchant path.
+ * Prefer the stored expiring offline token. Client credentials still work for
+ * this app's own development store when a merchant token is unavailable.
  */
 async function shopIdForBilling(shop: ShopDoc, config: AppConfig, sessionToken?: string): Promise<string> {
   if (shop.shopifyShopId?.startsWith("gid://")) return shop.shopifyShopId;
   const failures: string[] = [];
   try {
+    const accessToken = await ensureOfflineAccessToken(shop, config, sessionToken);
+    return await ensureShopGid(shop, accessToken, config);
+  } catch (error) {
+    if (!adminTokenRejected(error) && !(error instanceof Error && /refresh token|access token|migration|token exchange/i.test(error.message))) {
+      throw error;
+    }
+    failures.push(error instanceof Error ? error.message : "Stored access token was rejected");
+  }
+  try {
     const client = await requestClientCredentials(shop.shopDomain, config);
     return await ensureShopGid(shop, client.access_token, config);
   } catch (error) {
     failures.push(error instanceof Error ? error.message : "Client credentials were rejected");
-  }
-  if (sessionToken) {
-    try {
-      const exchanged = await exchangeSessionToken(shop.shopDomain, sessionToken, config);
-      const shopId = await ensureShopGid(shop, exchanged.access_token, config);
-      shop.accessTokenEncrypted = encryptSecret(exchanged.access_token, config.encryptionKey);
-      if (exchanged.scope) shop.scopes = exchanged.scope;
-      await shop.save();
-      return shopId;
-    } catch (error) {
-      failures.push(error instanceof Error ? error.message : "Session token exchange was rejected");
-    }
-  }
-  if (shop.accessTokenEncrypted) {
-    try {
-      return await ensureShopGid(shop, decryptSecret(shop.accessTokenEncrypted, config.encryptionKey), config);
-    } catch (error) {
-      if (!adminTokenRejected(error)) throw error;
-      failures.push(error instanceof Error ? error.message : "Stored access token was rejected");
-    }
   }
   throw new Error(failures[0] ?? "Shopify did not return a shop id");
 }

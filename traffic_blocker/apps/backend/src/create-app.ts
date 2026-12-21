@@ -14,8 +14,9 @@ import { renderBlockedPage } from "./engines/blocked-page.js";
 import { MemoryRateLimitStore } from "./engines/rate-limit.js";
 import { createOauthState, sanitizeShopDomain, verifyAppProxySignature, verifyOauthHmac, verifyWebhookHmac } from "./shopify/auth.js";
 import { activateWebPixel, exchangeOfflineToken, registerWebhooks } from "./shopify/admin.js";
+import { syncInstalledShopMetafields } from "./http/shared.js";
 import { completeChallenge, decide, inspect } from "./services/firewall.js";
-import { AuditLog, Shop, TrafficSession } from "./models/index.js";
+import { AuditLog, Shop, TrafficSession, type ShopDoc } from "./models/index.js";
 import { deleteShopData, handleWebhook } from "./shopify/webhooks.js";
 import {
   asyncRoute,
@@ -105,9 +106,10 @@ export function createApp(runtime: AppRuntime): express.Express {
     if (runtime.redis) await runtime.redis.del(`tb:oauth:${state}`);
     oauthStates.delete(state);
     const token = await exchangeOfflineToken(shop, code, config);
-    const shopDoc = await installShop(shop, token.access_token, token.scope, config);
+    const shopDoc = await installShop(shop, token, config);
     await registerWebhooks(shop, token.access_token, config).catch((error) => logger.error({ err: error }, "webhook registration failed"));
     await activateWebPixel(shop, token.access_token, config).catch((error) => logger.error({ err: error }, "web pixel activation failed"));
+    await syncInstalledShopMetafields(shopDoc as ShopDoc, token.access_token, config, true);
     await AuditLog.create({ shopId: shopDoc._id, action: "install", resource: "shop", metadata: { shop } });
     const host = Buffer.from(`${shop}/admin`).toString("base64");
     res.redirect(`${config.appUrl}/?shop=${shop}&host=${host}`);

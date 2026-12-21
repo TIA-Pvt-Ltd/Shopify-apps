@@ -15,6 +15,9 @@ const shopSchema = new Schema(
   {
     shopDomain: { type: String, required: true, unique: true, lowercase: true, index: true },
     accessTokenEncrypted: { type: String, default: "" },
+    refreshTokenEncrypted: { type: String, default: "" },
+    accessTokenExpiresAt: Date,
+    refreshTokenExpiresAt: Date,
     scopes: { type: String, default: "" },
     email: { type: String, default: "" },
     installed: { type: Boolean, default: true, index: true },
