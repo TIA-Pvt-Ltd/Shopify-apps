@@ -4,10 +4,9 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 
 const shop = normalizeShop(process.argv[2]);
-const origin = process.argv[3]?.replace(/\/$/, "");
-if (!shop || !origin) {
-  console.error("Usage: node scripts/install-storefront.mjs <shop.myshopify.com> <https-origin>");
-  console.error("Example: node scripts/install-storefront.mjs test-swsiowz0.myshopify.com https://xxxx.trycloudflare.com");
+if (!shop) {
+  console.error("Usage: node scripts/install-storefront.mjs <shop.myshopify.com>");
+  console.error("Example: node scripts/install-storefront.mjs bot-blocker-yrd4kx7e.myshopify.com");
   process.exit(1);
 }
 
@@ -20,45 +19,14 @@ function normalizeShop(value) {
     .toLowerCase();
 }
 
-const snippet = `<!-- traffic-blocker:native -->
-<script>
-(function () {
-  if (window.Shopify && window.Shopify.designMode) return;
-  var root = document.documentElement;
-  var prior = "";
-  try { prior = sessionStorage.getItem("tb_decision") || ""; } catch (error) { prior = ""; }
-  if (prior === "block" || prior === "rate_limit") root.classList.add("tb-blocked", "tb-hold");
-  else if (prior !== "allow" && prior !== "challenge") root.classList.add("tb-hold");
-  setTimeout(function () {
-    if (!root.classList.contains("tb-decided") && !root.classList.contains("tb-blocked")) {
-      root.classList.remove("tb-hold");
-      if (window.__tbAnalytics) window.__tbAnalytics.release();
-    }
-  }, 2500);
-})();
-</script>
-<style>
-  html.tb-hold, html.tb-blocked { background: #0f172a !important; }
-  html.tb-hold body, html.tb-blocked body { display: none !important; }
-</style>
-<script src="${origin}/storefront/embed.js" data-shop="{{ shop.permanent_domain }}"></script>
-<!-- /traffic-blocker:native -->`;
-const marker = /<!-- traffic-blocker:native -->[\s\S]*?<!-- \/traffic-blocker:native -->/;
+const marker = /<!-- traffic-blocker:native -->[\s\S]*?<!-- \/traffic-blocker:native -->\n?/;
+const editorUrl = `https://${shop}/admin/themes/current/editor?context=apps`;
 
-console.log("Updating the live theme with Shopify CLI.");
-console.log("themeFilesUpsert is not used: Shopify requires a protected theme-file exemption for that mutation.");
-installWithCli();
-console.log(`Storefront script installed via Shopify CLI on ${shop}`);
-console.log(`Embed origin: ${origin}/storefront/embed.js`);
+console.log("Traffic Blocker uses a theme app embed. Theme files are not modified.");
+removeLeftoverSnippet();
+console.log(`Enable the Traffic Blocker app embed in the theme editor: ${editorUrl}`);
 
-function injectSnippet(current, nextSnippet) {
-  if (marker.test(current)) return current.replace(marker, nextSnippet);
-  if (/<head[^>]*>/i.test(current)) return current.replace(/<head[^>]*>/i, (open) => `${open}\n${nextSnippet}`);
-  if (!current.includes("</body>")) throw new Error("layout/theme.liquid has no head or body tag");
-  return current.replace("</body>", `${nextSnippet}\n</body>`);
-}
-
-function installWithCli() {
+function removeLeftoverSnippet() {
   const workdir = resolve(tmpdir(), `tb-theme-cli-${Date.now()}`);
   mkdirSync(workdir, { recursive: true });
   try {
@@ -72,7 +40,11 @@ function installWithCli() {
     ], "pull");
     const liquidPath = resolve(workdir, "layout", "theme.liquid");
     const current = readFileSync(liquidPath, "utf8");
-    writeFileSync(liquidPath, injectSnippet(current, snippet), "utf8");
+    if (!marker.test(current)) {
+      console.log("No leftover Traffic Blocker snippet was found in layout/theme.liquid.");
+      return;
+    }
+    writeFileSync(liquidPath, current.replace(marker, ""), "utf8");
     runShopify([
       "theme", "push",
       "--store", shop,
@@ -82,6 +54,7 @@ function installWithCli() {
       "--path", workdir,
       "--allow-live",
     ], "push");
+    console.log("Removed the leftover Traffic Blocker snippet from layout/theme.liquid.");
   } finally {
     rmSync(workdir, { recursive: true, force: true });
   }

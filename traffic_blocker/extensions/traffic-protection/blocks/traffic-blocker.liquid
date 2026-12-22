@@ -3,27 +3,23 @@
   <script>
     (function () {
       if (window.Shopify && window.Shopify.designMode) return;
-      var root = document.documentElement;
       var prior = "";
       try { prior = sessionStorage.getItem("tb_decision") || ""; } catch (error) { prior = ""; }
-      if (prior === "block" || prior === "rate_limit") root.classList.add("tb-blocked", "tb-hold");
-      else if (prior !== "allow" && prior !== "challenge") root.classList.add("tb-hold");
-      setTimeout(function () {
-        if (!root.classList.contains("tb-decided") && !root.classList.contains("tb-blocked")) {
-          root.classList.remove("tb-hold");
-          if (window.__tbAnalytics) window.__tbAnalytics.release();
-        }
-      }, 2500);
+      if (prior !== "block" && prior !== "rate_limit") return;
+      var root = document.documentElement;
+      root.classList.add("tb-blocked", "tb-hold");
+      if (document.getElementById("tb-hold-style")) return;
+      var holdStyle = document.createElement("style");
+      holdStyle.id = "tb-hold-style";
+      holdStyle.textContent = "html.tb-hold,html.tb-blocked{background:#0f172a!important}html.tb-hold body,html.tb-blocked body{display:none!important}";
+      (document.head || document.documentElement).appendChild(holdStyle);
     })();
   </script>
-  <style>
-    html.tb-hold, html.tb-blocked { background: #0f172a !important; }
-    html.tb-hold body, html.tb-blocked body { display: none !important; }
-  </style>
   <script
     src="{{ 'traffic-blocker.js' | asset_url }}"
     data-shop="{{ shop.permanent_domain }}"
     data-endpoint="{{ app.metafields.app.endpoint.value | default: app.metafields.traffic_blocker.endpoint.value | default: block.settings.endpoint }}"
+    data-proxy="/apps/traffic-blocker"
     defer
   ></script>
 {% endif %}

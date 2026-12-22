@@ -47,15 +47,15 @@ Native mode needs a public HTTPS origin so the store can call your local API. Us
 
 1. **API + admin** — `npm run dev` and wait until the API is listening on port 3000.
 2. **Tunnel** — `npm run dev:tunnel` (or `npm run dev:tunnel -- your-shop.myshopify.com` to also update the theme).
-3. **Theme sync** (if you did not pass a shop above) — after the tunnel prints a `*.trycloudflare.com` URL:
+3. **Theme app embed** — after the tunnel prints a `*.trycloudflare.com` URL, open Traffic Blocker in the shop admin so the app can write the current origin into the shop metafield. Then enable the **Traffic Blocker** app embed in the theme editor.
 
 ```bash
-node scripts/install-storefront.mjs your-shop.myshopify.com https://your-tunnel.trycloudflare.com
+node scripts/install-storefront.mjs your-shop.myshopify.com
 ```
 
-That updates the **live** theme through the Shopify CLI with `/storefront/embed.js` from the tunnel origin. Re-run it whenever the quick-tunnel hostname changes. The Admin API `themeFilesUpsert` mutation is not used, because Shopify blocks it unless the app has a protected theme-file exemption.
+That command only removes leftover `layout/theme.liquid` code from earlier local installs. It does not edit theme files to add the embed. Re-open the app whenever the quick-tunnel hostname changes so the metafield origin stays current.
 
-Hard-refresh the storefront and confirm in DevTools Network: `embed.js` then `POST /api/v1/firewall/decide`.
+Hard-refresh the storefront and confirm in DevTools Network: the theme app embed script, then `POST /api/v1/firewall/decide`.
 
 Do **not** edit `.tools/theme/layout/theme.liquid` expecting the store to change — that folder is a local scratch copy and is not published to Shopify.
 

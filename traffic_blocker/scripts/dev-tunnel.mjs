@@ -55,26 +55,26 @@ function handleChunk(chunk, stream) {
   if (shop) {
     if (installStarted) return;
     installStarted = true;
-    console.log(`Installing storefront embed on ${shop}...`);
-    const installer = spawn(process.execPath, [resolve(root, "scripts", "install-storefront.mjs"), shop, tunnelUrl], {
+    console.log(`Checking ${shop} for leftover theme.liquid code...`);
+    const installer = spawn(process.execPath, [resolve(root, "scripts", "install-storefront.mjs"), shop], {
       cwd: root,
       stdio: "inherit",
       windowsHide: true,
     });
     installer.on("exit", (code) => {
       if (code === 0) {
-        console.log("Storefront updated. Hard-refresh the store and check Network for embed.js + /api/v1/firewall/decide.");
+        console.log("Enable the Traffic Blocker app embed, then hard-refresh the store.");
       } else {
         console.error(`install-storefront exited with code ${code ?? "unknown"}.`);
-        console.error(`Retry: node scripts/install-storefront.mjs ${shop} ${tunnelUrl}`);
+        console.error(`Retry: node scripts/install-storefront.mjs ${shop}`);
       }
       console.log("Leave this tunnel running while you test.");
     });
   } else {
-    console.log("Push this origin into the live theme (required every time the hostname changes):");
-    console.log(`  node scripts/install-storefront.mjs <shop.myshopify.com> ${tunnelUrl}`);
+    console.log("Open the app so it can write the current tunnel origin into the shop metafield.");
+    console.log("Then enable the Traffic Blocker app embed in the theme editor.");
+    console.log("To remove leftover theme.liquid code: node scripts/install-storefront.mjs your-shop.myshopify.com");
     console.log("Or restart with a shop: npm run dev:tunnel -- your-shop.myshopify.com");
-    console.log("Do not edit .tools/theme expecting Shopify to pick it up.");
   }
 }
 

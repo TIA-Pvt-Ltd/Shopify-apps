@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Banner, BlockStack, Button, Card, Page, Text, TextField } from "@shopify/polaris";
+import { Banner, BlockStack, Card, Page, Text, TextField } from "@shopify/polaris";
 import { DEFAULT_BLOCKED_PAGE, type BlockedPageContent, type BlockedPageMode } from "@traffic-blocker/shared-types";
 import { api } from "../api";
 import { PlanGateBanner } from "../PlanGateBanner";
+import { useSaveBar } from "../saveBar";
 import { useShopPlan } from "../useShopPlan";
 
 const MODES: Array<{ id: BlockedPageMode; title: string; detail: string }> = [
@@ -23,10 +24,14 @@ export function BlockedPageEditor({ notify }: { notify: (message: string) => voi
       : [];
   const query = useQuery({ queryKey: ["blocked-page"], queryFn: () => api<BlockedPageContent>("/api/v1/blocked-page") });
   const [page, setPage] = useState<BlockedPageContent>(DEFAULT_BLOCKED_PAGE);
+  const [savedPage, setSavedPage] = useState<BlockedPageContent>(DEFAULT_BLOCKED_PAGE);
   const [html, setHtml] = useState("");
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
-    if (query.data) setPage({ ...DEFAULT_BLOCKED_PAGE, ...query.data, mode: query.data.mode ?? "generated" });
+    if (!query.data) return;
+    const next = { ...DEFAULT_BLOCKED_PAGE, ...query.data, mode: query.data.mode ?? "generated" };
+    setPage(next);
+    setSavedPage(next);
   }, [query.data]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -38,13 +43,26 @@ export function BlockedPageEditor({ notify }: { notify: (message: string) => voi
   }, [page]);
   const save = useMutation({
     mutationFn: () => api("/api/v1/blocked-page", { method: "PUT", body: JSON.stringify(page) }),
-    onSuccess: () => notify("Blocked page saved"),
+    onSuccess: () => {
+      setSavedPage(page);
+      notify("Blocked page saved");
+    },
     onError: (error: Error) => notify(error.message),
   });
   const mode = page.mode ?? "generated";
   const canEdit = restrictionTier !== "none";
+  const dirty = canEdit && JSON.stringify(page) !== JSON.stringify(savedPage);
+  const { saveBar } = useSaveBar({
+    id: "blocked-page-save-bar",
+    dirty: dirty && !query.isLoading && !query.isError,
+    saving: save.isPending,
+    message: "Unsaved restriction page",
+    onSave: () => save.mutate(),
+    onDiscard: () => setPage(savedPage),
+  });
   return (
-    <Page title="Blocked page" subtitle="Choose what a blocked visitor sees. The store stays hidden behind this page.">
+    <Page title="Blocked page" subtitle="Choose what a blocked visitor sees after Traffic Blocker denies the visit.">
+      {saveBar}
       <BlockStack gap="400">
         {query.isError ? <Banner tone="critical" title={query.error instanceof Error ? query.error.message : "Blocked page could not be loaded"} /> : null}
         {plan.isSuccess && restrictionTier === "none" ? (
@@ -125,9 +143,6 @@ export function BlockedPageEditor({ notify }: { notify: (message: string) => voi
                   <TextField label="Redirect URL" value={page.redirectUrl ?? ""} onChange={(redirectUrl) => setPage({ ...page, redirectUrl, autoRedirect: true })} autoComplete="off" placeholder="https://example.com" />
                 </>
               ) : null}
-              <div>
-                <Button variant="primary" loading={save.isPending} disabled={!canEdit} onClick={() => save.mutate()}>Save</Button>
-              </div>
             </BlockStack>
           </Card>
           <section className="tb-stage" aria-label="Restriction page preview">

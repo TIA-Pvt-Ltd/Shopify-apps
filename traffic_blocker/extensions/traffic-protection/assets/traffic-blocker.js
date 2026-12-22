@@ -2,29 +2,23 @@
   if (window.Shopify && window.Shopify.designMode) return;
   var priorDecision = "";
   try { priorDecision = sessionStorage.getItem("tb_decision") || ""; } catch (error) { priorDecision = ""; }
-  // Reloads that already passed keep the store visible while we re-check.
-  // First visits / known blocks still hold so product HTML does not flash.
-  var optimisticAllow = priorDecision === "allow" || priorDecision === "challenge";
-  try {
-    if (!optimisticAllow) document.documentElement.classList.add("tb-hold");
-    if (priorDecision === "block" || priorDecision === "rate_limit") document.documentElement.classList.add("tb-blocked");
-  } catch (error) {
-    if (!optimisticAllow) document.documentElement.classList.add("tb-hold");
-  }
-  if (!document.getElementById("tb-hold-style")) {
-    var holdStyle = document.createElement("style");
-    holdStyle.id = "tb-hold-style";
-    holdStyle.textContent = "html.tb-hold,html.tb-blocked{background:#0f172a!important}html.tb-hold body,html.tb-blocked body{display:none!important}";
-    (document.head || document.documentElement).appendChild(holdStyle);
+  var knownAllow = priorDecision === "allow" || priorDecision === "challenge";
+  var knownBlocked = priorDecision === "block" || priorDecision === "rate_limit";
+  // First visits stay visible so the storefront can paint. Only a known block hides the page.
+  if (knownBlocked) {
+    document.documentElement.classList.add("tb-blocked", "tb-hold");
+    if (!document.getElementById("tb-hold-style")) {
+      var holdStyle = document.createElement("style");
+      holdStyle.id = "tb-hold-style";
+      holdStyle.textContent = "html.tb-hold,html.tb-blocked{background:#0f172a!important}html.tb-hold body,html.tb-blocked body{display:none!important}";
+      (document.head || document.documentElement).appendChild(holdStyle);
+    }
   }
   setTimeout(function () {
-    var root = document.documentElement;
-    if (!root.classList.contains("tb-decided") && !root.classList.contains("tb-blocked")) {
-      root.classList.remove("tb-hold");
-      if (window.__tbAnalytics) window.__tbAnalytics.release();
-    }
+    if (window.__tbAnalytics) window.__tbAnalytics.release();
   }, 2500);
-  installAnalyticsGate();
+  if (knownAllow) window.__tbAnalytics = { release: function () {} };
+  else installAnalyticsGate();
 
   function installAnalyticsGate() {
     var state = "hold";
@@ -195,9 +189,9 @@
   function ask(watch) {
     var body = requestBody(watch);
     var timeout = watch ? 2000 : 2200;
-    var attempt = sameOrigin
-      ? post(sameOrigin, Math.min(timeout, 1500), body).catch(function () { return post(tunnel, timeout, body); })
-      : post(tunnel, timeout, body);
+    var attempt = post(tunnel, timeout, body).catch(function () {
+      return sameOrigin ? post(sameOrigin, Math.min(timeout, 1500), body) : Promise.reject(new Error("missing"));
+    });
     return attempt.then(handle).catch(function () {
       // Native mode cannot fail closed when the app is unreachable.
       // A page that is already denied stays denied if a later check cannot connect.
